@@ -1,0 +1,118 @@
+import type { FloorTex } from '@s2t/shared';
+import * as THREE from 'three';
+
+const loader = new THREE.TextureLoader();
+const cache = new Map<string, THREE.Texture>();
+
+function tex(id: string, map: 'color' | 'normal' | 'arm', scale: number): THREE.Texture {
+  const key = `${id}/${map}/${scale}`;
+  let t = cache.get(key);
+  if (!t) {
+    t = loader.load(`/textures/${id}/${map}.webp`);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.repeat.setScalar(1 / scale); // UVs are in metres
+    t.anisotropy = 8;
+    if (map === 'color') t.colorSpace = THREE.SRGBColorSpace;
+    cache.set(key, t);
+  }
+  return t;
+}
+
+/** Pale terrazzo with marble chips, drawn once. Tiles seamlessly. */
+function terrazzo(): THREE.Texture {
+  const hit = cache.get('terrazzo');
+  if (hit) return hit;
+  const S = 1024, c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d')!;
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+  g.fillStyle = '#e9e1d3';
+  g.fillRect(0, 0, S, S);
+  const chips = ['#b9a88f', '#8f9c8c', '#c98f73', '#f6f1e6', '#6f6a63', '#d9c39b', '#a9b7ae'];
+  for (let i = 0; i < 2600; i++) {
+    const r = 1.5 + rnd() ** 3 * 13, x = rnd() * S, y = rnd() * S, n = 5 + Math.floor(rnd() * 3), a0 = rnd() * 6.28;
+    const pts = Array.from({ length: n }, (_, k) => [a0 + (k / n) * 6.28, r * (0.6 + rnd() * 0.5)] as const);
+    g.fillStyle = chips[Math.floor(rnd() * chips.length)]!;
+    for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) {
+      if (x + ox < -20 || x + ox > S + 20 || y + oy < -20 || y + oy > S + 20) continue;
+      g.beginPath();
+      for (const [a, q] of pts) g.lineTo(x + ox + Math.cos(a) * q, y + oy + Math.sin(a) * q);
+      g.fill();
+    }
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.setScalar(1 / 1.6);
+  t.anisotropy = 8;
+  t.colorSpace = THREE.SRGBColorSpace;
+  cache.set('terrazzo', t);
+  return t;
+}
+
+/** Soft, cloudy brush marks: what makes lime wash look like lime wash. Tiles seamlessly. */
+function limeWash(): THREE.Texture {
+  const hit = cache.get('limewash');
+  if (hit) return hit;
+  const S = 512, c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d')!, img = g.createImageData(S, S);
+  let seed = 11;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+  const layers = [[4, 0.5], [9, 0.28], [23, 0.14], [64, 0.08]].map(([n, w]) => ({ n: n!, w: w!, v: Float32Array.from({ length: n! * n! }, rnd) }));
+  const ease = (t: number) => t * t * (3 - 2 * t);
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    let v = 0;
+    for (const { n, w, v: a } of layers) {
+      const fx = (x / S) * n, fy = (y / S) * n, ix = Math.floor(fx), iy = Math.floor(fy), kx = ease(fx - ix), ky = ease(fy - iy);
+      const at = (i: number, j: number) => a[(j % n) * n + (i % n)]!;
+      v += w * ((at(ix, iy) * (1 - kx) + at(ix + 1, iy) * kx) * (1 - ky) + (at(ix, iy + 1) * (1 - kx) + at(ix + 1, iy + 1) * kx) * ky);
+    }
+    const q = 218 + v * 37;
+    img.data.set([q, q, q, 255], (y * S + x) * 4);
+  }
+  g.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.setScalar(1 / 3.7); // out of step with the plaster grain, so repeats do not line up
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  cache.set('limewash', t);
+  return t;
+}
+
+const mats = new Map<string, THREE.MeshStandardMaterial>();
+const once = (key: string, make: () => THREE.MeshStandardMaterial): THREE.MeshStandardMaterial => {
+  let m = mats.get(key);
+  if (!m) { m = make(); m.name = key; mats.set(key, m); }
+  return m;
+};
+
+const pbr = (id: string, scale: number, o: THREE.MeshStandardMaterialParameters = {}): THREE.MeshStandardMaterial =>
+  new THREE.MeshStandardMaterial({ map: tex(id, 'color', scale), normalMap: tex(id, 'normal', scale), roughnessMap: tex(id, 'arm', scale), ...o });
+
+export const wallMaterial = (hex: string, scale = 2.6): THREE.MeshStandardMaterial => once(`wall ${hex} ${scale}`, () => new THREE.MeshStandardMaterial({
+  color: hex, map: limeWash(), normalMap: tex('painted_plaster_wall', 'normal', scale), roughness: 0.93,
+  normalScale: new THREE.Vector2(0.4, 0.4), shadowSide: THREE.DoubleSide,
+}));
+
+export const floorMaterial = (id: FloorTex, scale: number, tint = '#ffffff'): THREE.MeshStandardMaterial => once(`floor ${id} ${scale} ${tint}`, () =>
+  id === 'terrazzo'
+    ? new THREE.MeshStandardMaterial({ map: terrazzo(), roughness: 0.42, color: new THREE.Color(tint).multiplyScalar(0.72) })
+    : pbr(id, scale, { color: new THREE.Color(tint).multiplyScalar(id === 'painted_plaster_wall' ? 1.4 : id === 'laminate_floor_02' ? 1.35 : 1.15), roughness: 0.95, normalScale: new THREE.Vector2(0.6, 0.6) }));
+
+export const M = {
+  get ceiling() { return once('ceiling', () => new THREE.MeshStandardMaterial({ color: '#f4eee3', roughness: 0.95, shadowSide: THREE.DoubleSide })); },
+  get trim() { return once('trim', () => new THREE.MeshStandardMaterial({ color: '#efe7d9', roughness: 0.55 })); },
+  get outside() { return wallMaterial('#ecdcc2', 3); },
+  get roof() { return wallMaterial('#b98f72', 3); },
+  get oak() { return once('oak', () => pbr('oak_veneer_01', 1.2, { color: '#d6bd9d', roughness: 0.8 })); },
+  get walnut() { return once('walnut', () => pbr('black_walnut_veneer_01', 0.9, { color: '#7d4f33', roughness: 0.75 })); },
+  get brass() { return once('brass', () => new THREE.MeshStandardMaterial({ color: '#c79a4b', metalness: 1, roughness: 0.32 })); },
+  get iron() { return once('iron', () => new THREE.MeshStandardMaterial({ color: '#2b2d31', metalness: 0.7, roughness: 0.5 })); },
+  get glass() { return once('glass', () => new THREE.MeshStandardMaterial({ color: '#dfeceb', roughness: 0.04, metalness: 0, transparent: true, opacity: 0.13, depthWrite: false })); },
+  get frosted() { return once('frosted', () => new THREE.MeshStandardMaterial({ color: '#eef3f1', roughness: 0.85, transparent: true, opacity: 0.88, emissive: '#dfe9e8', emissiveIntensity: 0.25 })); },
+  get linen() { return once('linen', () => new THREE.MeshStandardMaterial({ color: '#eadcc6', roughness: 1, side: THREE.DoubleSide })); },
+  get grass() { return once('grass', () => pbr('leafy_grass', 3, { color: new THREE.Color('#a9c98a').multiplyScalar(1.1) })); },
+  get lamp() { return once('lamp', () => new THREE.MeshStandardMaterial({ color: '#fff4de', emissive: '#ffcf8f', emissiveIntensity: 2.2, roughness: 0.6 })); },
+};

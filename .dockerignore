@@ -1,0 +1,10 @@
+**/node_modules
+**/dist
+**/.env*
+.git
+docs
+e2e
+assets-inbox
+spill2tea context
+apps/web/public
+apps/server/data

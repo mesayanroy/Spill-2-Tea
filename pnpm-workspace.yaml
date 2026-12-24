@@ -1,0 +1,9 @@
+packages:
+  - apps/*
+  - packages/*
+minimumReleaseAgeExclude:
+  - vite@8.4.6
+savePrefix: ''
+allowBuilds:
+  esbuild: false
+  msgpackr-extract: false

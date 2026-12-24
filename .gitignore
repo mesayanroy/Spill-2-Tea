@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+test-results/
+playwright-report/
+*.log
+.DS_Store
+# Hand-downloaded clips and pets may not be redistributable; this repo is public
+assets-inbox/**
+!assets-inbox/**/
+!assets-inbox/**/README.md
+apps/server/data/

@@ -1,0 +1,116 @@
+[
+  {
+    "id": "herringbone_parquet",
+    "name": "Herringbone Parquet",
+    "authors": [
+      "Jenelle van Heerden",
+      "Sergej Majboroda"
+    ],
+    "licence": "CC0 1.0",
+    "url": "https://polyhaven.com/a/herringbone_parquet"
+  },
+  {
+    "id": "laminate_floor_02",
+    "name": "Laminate Floor 02",
+    "authors": [
+      "Dario Barresi",
+      "Charlotte Baglioni"
+    ],
+    "licence": "CC0 1.0",
+    "url": "https://polyhaven.com/a/laminate_floor_02"
+  },
+  {
+    "id": "wood_floor",
+    "name": "Wood Floor",
+    "authors": [
+      "Dimitrios Savva"
+    ],
+    "licence": "CC0 1.0",
+    "url": "https://polyhaven.com/a/wood_floor"
+  },
+  {
+    "id": "marble_01",
+    "name": "Marble 01",
+    "authors": [
+      "Rob Tuytel"
+    ],
+    "licence": "CC0 1.0",
+    "url": "https://polyhaven.com/a/marble_01"
+  },
+  {
+    "id": "leafy_grass",
+    "name": "Leafy Grass",
+    "authors": [
+      "Charlotte Baglioni"
+    ],
+    "licence": "CC0 1.0",
+    "url": "https://polyhaven.com/a/leafy_grass"
+  },
+  {
+    "id": "painted_plaster_wall",
+    "name": "Painted Plaster Wall",
+    "authors": [
+      "Amal Kumar"
+    ],
+    "licence": "CC0 1.0",
+    "url": "https://polyhaven.com/a/painted_plaster_wall"
+  },
+  {
+    "id": "oak_veneer_01",
+    "name": "Oak Veneer 01",
+    "authors": [
+      "Jenelle van Heerden"
+    ],
+    "licence": "CC0 1.0",
+    "url": "https://polyhaven.com/a/oak_veneer_01"
+  },
+  {
+    "id": "black_walnut_veneer_01",
+    "name": "Black Walnut Veneer 01",
+    "authors": [
+      "Jenelle van Heerden"
+    ],
+    "licence": "CC0 1.0",
+    "url": "https://polyhaven.com/a/black_walnut_veneer_01"
+  },
+  {
+    "id": "qwantani_dawn_puresky",
+    "name": "Qwantani Dawn (Pure Sky)",
+    "authors": [
+      "Greg Zaal",
+      "Jarod Guest"
+    ],
+    "licence": "CC0 1.0",
+    "url": "https://polyhaven.com/a/qwantani_dawn_puresky"
+  },
+  {
+    "id": "qwantani_afternoon_puresky",
+    "name": "Qwantani Afternoon (Pure Sky)",
+    "authors": [
+      "Greg Zaal",
+      "Jarod Guest"
+    ],
+    "licence": "CC0 1.0",
+    "url": "https://polyhaven.com/a/qwantani_afternoon_puresky"
+  },
+  {
+    "id": "belfast_sunset_puresky",
+    "name": "Belfast Sunset (Pure Sky)",
+    "authors": [
+      "Greg Zaal",
+      "Dimitrios Savva",
+      "Jarod Guest"
+    ],
+    "licence": "CC0 1.0",
+    "url": "https://polyhaven.com/a/belfast_sunset_puresky"
+  },
+  {
+    "id": "dikhololo_night",
+    "name": "Dikhololo Night",
+    "authors": [
+      "Greg Zaal"
+    ],
+    "licence": "CC0 1.0",
+    "url": "https://polyhaven.com/a/dikhololo_night"
+  }
+]
