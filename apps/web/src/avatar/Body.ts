@@ -25,6 +25,8 @@ export type Drive = {
   step?: { side: number; every: number; t: number } | null;
   /** Standing on something, like a treadmill: metres above the floor. */
   lift?: number;
+  /** Falling to the own left, in radians, as a keeper does. */
+  tilt?: number;
   /** How much of the gaze still moves the head. */
   gaze?: number;
 };
@@ -127,6 +129,7 @@ export class Body {
 
     this.root.position.set(d.x, rest ? 0 : floorY(d.x, d.z) + (d.lift ?? 0), d.z);
     this.root.quaternion.setFromAxisAngle(UP, d.yaw);
+    if (d.tilt) this.root.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(Z, -d.tilt));
     if (s > 0 && this.lastRest) this.settle(this.lastRest, s, d.pose?.push);
     this.root.updateMatrixWorld(true);
     if (d.step && w > 0) this.sway(d.step, w);
@@ -138,6 +141,7 @@ export class Body {
       for (const [name, k] of [['Bip01 Spine', 0.3], ['Bip01 Spine1', 0.35], ['Bip01 Spine2', 0.35]] as const) this.rig.bend(name, share(p.spine, k), space, w);
       this.rig.bend('Bip01 Neck', p.neck, space, w);
       this.rig.bend('Bip01 Head', p.head, space, w);
+      if (p.kick) { this.rig.bend('Bip01 R Thigh', [-58 * p.kick, 0, 0], space, w); this.rig.bend('Bip01 R Calf', [p.kick < 0 ? 75 * -p.kick : 8, 0, 0], space, w); this.rig.bend('Bip01 L Calf', [10 * Math.abs(p.kick), 0, 0], space, w); }
       if (p.legs) for (const side of ['L', 'R'] as const) {
         const more = side === 'L' ? p.legs.left ?? 0 : p.legs.right ?? 0;
         this.rig.bend(`Bip01 ${side} Thigh`, [-(p.legs.hip + more), 0, 0], space, w);
@@ -202,6 +206,11 @@ export class Body {
     const name = `Bip01 ${side} Foot`, heading = new THREE.Euler().setFromQuaternion(this.root.quaternion, 'YXZ').y;
     const away = new THREE.Quaternion().setFromAxisAngle(UP, heading).multiply(this.rig.frame(name).invert());
     this.rig.spin(this.rig.bone(name), new THREE.Quaternion().slerp(away, w));
+  }
+  /** Both arms straight out over the head, whichever way the body lies. */
+  stretch() {
+    const up = UP.clone().applyQuaternion(this.root.quaternion), ahead = Z.clone().applyQuaternion(this.root.quaternion);
+    for (const s of ['L', 'R'] as const) { const from = this.rig.at(`Bip01 ${s} UpperArm`); this.rig.reach(`Bip01 ${s} UpperArm`, `Bip01 ${s} Forearm`, `Bip01 ${s} Hand`, from.addScaledVector(up, 0.56).addScaledVector(ahead, 0.1), ahead); }
   }
   /** Hips down and back a little, feet where they were. */
   private crouch(by: number) {

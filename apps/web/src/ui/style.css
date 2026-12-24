@@ -149,3 +149,6 @@ kbd { font: inherit; font-weight: 700; border: 1px solid currentColor; border-ra
 .sheet .check { display: flex; align-items: center; gap: 0.6rem; }
 .sheet .person { display: grid; justify-items: center; text-align: center; font-size: 0.8rem; line-height: 1.2; padding: 0.3rem; border: 2px solid transparent; border-radius: 8px; cursor: pointer; align-content: start; position: relative; } .sheet .person.on { border-color: var(--ink); background: #fff; }
 @media (max-width: 760px) { .sheet.side { top: auto; left: 0.5rem; right: 0.5rem; bottom: 0.5rem; width: auto; height: 56vh; } }
+.game { position: absolute; left: 50%; bottom: 12%; transform: translateX(-50%); width: min(36rem, 80vw); text-align: center; }
+.game p { margin: 0 0 0.3rem; } .game .said { font-family: 'Young Serif', serif; font-size: 1.35rem; min-height: 1.8rem; }
+.strength { position: relative; width: min(24rem, 80vw); margin: 0 auto; height: 1rem; border-radius: 6px; background: rgb(27 35 51 / 0.65); overflow: hidden; } .strength i { position: absolute; inset: 0 auto 0 0; background: var(--lamp); opacity: 0.85; } .strength b { position: absolute; z-index: 1; top: 0; bottom: 0; background: rgb(127 163 111 / 0.7); border: solid #cfe6c2; border-width: 0 2px; }

@@ -1,4 +1,4 @@
-import { OBJECTS, type CookView, type PairView, type Pose, type RoomId, type ThingView } from '@s2t/shared';
+import { OBJECTS, type CookView, type GameView, type PairView, type Pose, type RoomId, type ThingView } from '@s2t/shared';
 import type { Body } from './avatar/Body';
 
 /** Live values read and written every frame. Kept out of React on purpose. */
@@ -24,6 +24,8 @@ export const live = {
   /** The moment the two are sharing, or null. */
   pair: null as PairView | null,
   cook: null as CookView | null,
+  /** The game being played in the games room. */
+  game: null as GameView | null,
   /** Which lamps and machines are on. */
   on: new Map(OBJECTS.flatMap((o) => (o.power ? [[o.id, o.power.start] as [string, boolean]] : []))),
   things: new Map<string, ThingView>(), thingsVersion: '', partnerId: '',

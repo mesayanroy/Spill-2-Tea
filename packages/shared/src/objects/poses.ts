@@ -26,6 +26,8 @@ export type RolePose = {
   /** Lying down, rolled this many degrees onto the left side. 0 is on the back. */
   lying?: number;
   /** Bends both hips and knees, in degrees, with extra for one side. */
+  /** The right leg swings: -1 behind, 1 in front. */
+  kick?: number;
   legs?: { hip: number; knee: number; left?: number; right?: number };
   /** Brings a point of the own head to a point of the other's: own left, up, forward from the head bone. */
   face?: { from: Vec3; to: Vec3; spine?: number };

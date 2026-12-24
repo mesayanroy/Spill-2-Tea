@@ -59,6 +59,7 @@ function lampSpots(id: RoomId): [number, number][] {
   const r = [...ROOMS[id]].sort((p, q) => rectArea(q) - rectArea(p))[0]!;
   const w = r[2] - r[0], d = r[3] - r[1], [cx, cz] = roomCentre(id);
   if (id === 'living_room') return [[20, 9.7], [24.2, 7.7], [28.2, 9.7]];
+  if (id === 'indoor_games') return [[24.4, 0.7], [32.4, 0.7]]; // out of the way of the balls
   if (w > 7) return [[r[0] + w * 0.27, cz], [r[0] + w * 0.73, cz]];
   if (d > 6) return [[cx, r[1] + d * 0.27], [cx, r[1] + d * 0.73]];
   return [[cx, cz]];
@@ -70,7 +71,7 @@ function Pendants({ id }: { id: RoomId }) {
   const [glass, brass] = useMemo(() => {
     const g: THREE.BufferGeometry[] = [], b: THREE.BufferGeometry[] = [], top = ceilingHeight(id);
     for (const [x, z] of lampSpots(id)) {
-      const y = Math.max(2.42, top - 1.1), len = top - y - 0.12;
+      const y = id === 'indoor_games' ? top - 0.17 : Math.max(2.42, top - 1.1), len = top - y - 0.12;
       g.push(globe.clone().translate(x, y, z));
       b.push(cap.clone().translate(x, y + 0.13, z), cap.clone().translate(x, top - 0.015, z), rod.clone().scale(1, len, 1).translate(x, y + 0.12 + len / 2, z));
     }

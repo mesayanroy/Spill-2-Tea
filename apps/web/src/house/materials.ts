@@ -126,6 +126,13 @@ function weave(): THREE.Texture {
   return t;
 }
 export const fabric = (hex: string): THREE.MeshStandardMaterial => once(`fabric ${hex}`, () => new THREE.MeshStandardMaterial({ color: hex, map: weave(), bumpMap: weave(), bumpScale: 0.6, roughness: 1 }));
+/** Knotted string with holes: goals and the hoop. */
+export const net = (): THREE.MeshStandardMaterial => once('net', () => {
+  const S = 64, c = document.createElement('canvas'), g = c.getContext('2d')!; c.width = c.height = S;
+  g.strokeStyle = '#fff'; g.lineWidth = 6; g.beginPath(); for (const o of [-S, 0, S]) { g.moveTo(o, 0); g.lineTo(o + S, S); g.moveTo(o + S, 0); g.lineTo(o, S); } g.stroke();
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.setScalar(1 / 0.11); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  return new THREE.MeshStandardMaterial({ color: '#f1efe8', map: t, transparent: true, alphaTest: 0.12, side: THREE.DoubleSide, roughness: 1, depthWrite: false });
+});
 export const paint = (hex: string, roughness = 0.5, metalness = 0): THREE.MeshStandardMaterial => once(`paint ${hex} ${roughness} ${metalness}`, () => new THREE.MeshStandardMaterial({ color: hex, roughness, metalness }));
 export const glow = (hex: string, power = 1): THREE.MeshStandardMaterial => once(`glow ${hex} ${power}`, () => new THREE.MeshStandardMaterial({ color: hex, emissive: hex, emissiveIntensity: power, roughness: 0.4 }));
 /** A material of one object's own, so that switching it leaves its neighbours alone. See Switched.tsx. */

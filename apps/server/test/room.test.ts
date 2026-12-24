@@ -1,11 +1,11 @@
 import { Client, type Room } from '@colyseus/sdk';
-import { COINS_START, FACE_START, PANTRY, TAILOR, type Look, isFree, objectById, toHouse, standingPlace, type LifeView, type PairView, type PlayerView, type ThingView } from '@s2t/shared';
+import { GOAL, SPOT, places, sweet, COINS_START, type GameView, FACE_START, PANTRY, TAILOR, type Look, isFree, objectById, toHouse, standingPlace, type LifeView, type PairView, type PlayerView, type ThingView } from '@s2t/shared';
 import { TASKS } from '@s2t/shared/work';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app';
 import { openDb, type Db } from '../src/db';
 
-type State = { players: Map<string, PlayerView>; things: Map<string, ThingView>; pair: PairView; cook: { recipe: string; step: number; stepAt: number } };
+type State = { players: Map<string, PlayerView>; things: Map<string, ThingView>; pair: PairView; cook: { recipe: string; step: number; stepAt: number }; game: GameView };
 const PORT = 2599, URL_ = `http://localhost:${PORT}`;
 let db: Db, server: ReturnType<typeof createApp>, n = 0;
 beforeAll(async () => {
@@ -237,6 +237,45 @@ describe.concurrent('a home for two, over the network', () => {
     await wait(200);
     expect(b.me.avatar).toBe('Male_Adult_08');
   });
+  it('plays for two: only the one with the ball shoots, the server keeps score, X ends it for both', async () => {
+    const { a, b } = await couple(), g = a.room.state.game, hearts = b.life.hearts;
+    put('indoor_games', a, b);
+    a.send('ask', { action: 'penalties', object: 'court' }); await wait(120);
+    expect(b.last('asked'), 'no football on the basketball court').toBeUndefined();
+    a.send('ask', { action: 'penalties', object: 'turf' });
+    b.send('answer', { id: (await until(() => b.last<{ id: string }>('asked'), 'the dare')).id, yes: true });
+    await until(() => g.kind === 'penalties' && a.me.seat === 'play/shooter' && b.me.seat === 'play/other', 'both in their places');
+    expect([a.me.x, b.me.busy]).toEqual([expect.closeTo(SPOT.x + 0.5, 3), 'play']);
+    b.send('shoot', { a: 2, b: 0.5, power: 0.6 }); a.send('guard', { to: 'up' }); await wait(120);
+    expect([g.shotAt, g.guard], 'not their ball, not their goal').toEqual([0, '']);
+    a.send('move', { x: 24, y: 0, z: 2, yaw: 0, look: 0, pitch: 0, speed: 0, motion: 'idle', at: 1 }); // nobody walks about in between
+    a.send('shoot', { a: GOAL.z1 - 0.3, b: 0.6, power: 0.7 });
+    await until(() => g.result, 'the first result'); expect([g.result, g.sa, g.na, g.turn]).toEqual(['goal', 1, 1, a.id]);
+    a.send('shoot', { a: 2.6, b: 0.6, power: 0.7 }); await wait(120); expect(g.na, 'one ball at a time').toBe(1);
+    await until(() => g.turn === b.id && !g.shotAt, 'the other one’s turn');
+    expect(a.me.x).toBeCloseTo(GOAL.x + 0.22, 3);
+    b.send('shoot', { a: GOAL.z0 + 0.4, b: 0.6, power: 0.5 }); await wait(80); a.send('guard', { to: 'left' });
+    await until(() => g.result, 'the second result'); expect([g.result, g.sb, g.nb]).toEqual(['saved', 0, 1]);
+    b.send('stop');
+    await until(() => !g.kind && !a.me.busy && !b.me.seat, 'the end for both');
+    a.send('hello'); await wait(150); expect(b.life.hearts, 'far too short to count').toBe(hearts);
+  }, 20_000);
+  it('counts five free throws alone, and gives nothing for them but a good feeling', async () => {
+    const { a, b } = await couple(), g = a.room.state.game, before = a.life;
+    put('indoor_games', a); a.send('use', { object: 'court', verb: 'one_on_one' }); await wait(100); expect(g.kind, 'one-on-one needs two').toBe('');
+    a.send('use', { object: 'court', verb: 'free_throws' }); await until(() => g.kind, 'the start');
+    for (let n = 0; n < 5; n++) {
+      await until(() => g.na === n && !g.shotAt, `ball ${n + 1}`);
+      if (n === 1) { put('indoor_games', b); b.clear(); b.send('use', { object: 'turf', verb: 'penalties' }); await until(() => b.last('sorry'), 'one game at a time'); }
+      a.send('shoot', { a: 0, b: 0, power: n === 2 ? 1 : sweet(places('free_throws', n).shooter) }); await until(() => g.result, 'the result');
+      expect(g.result).toBe(n === 2 ? 'long' : 'swish');
+    }
+    await until(() => g.over, 'the final score'); expect([g.sa, g.na]).toEqual([4, 5]);
+    a.send('stop'); await until(() => !g.kind && !a.me.seat, 'the end');
+    await until(() => a.life.needs.fitness > before.needs.fitness, 'a little fitter');
+    expect([a.life.coins, a.life.hearts, a.life.needs.energy < before.needs.energy]).toEqual([before.coins, before.hearts, true]);
+
+  }, 40_000);
   it('cooks together, carries the dish, eats, and washes up', async () => {
     const { a, b } = await couple();
     put('main_kitchen', a, b);

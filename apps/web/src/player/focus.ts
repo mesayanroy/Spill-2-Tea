@@ -1,4 +1,4 @@
-import { ASK_RANGE, DOINGS, LOW_MOOD, OBJECTS, PAIRS, REACH, VERBS, doing, footprint, itemById, reach, recipeById, roomAt, spotPrint, type PairId } from '@s2t/shared';
+import { GAMES, isGame, ASK_RANGE, DOINGS, LOW_MOOD, OBJECTS, PAIRS, REACH, VERBS, doing, footprint, itemById, reach, recipeById, roomAt, spotPrint, type PairId } from '@s2t/shared';
 import { get, set, tell, type Panel } from '../store';
 import { aiming, placed } from '../house/Things';
 import { ask, askLabel, wish } from '../net/session';
@@ -62,6 +62,7 @@ export function look(): Focus | null {
       else if (v === 'note') { if (!carrying) choices.push({ label: 'Leave a note', run: panel('note', { writing: o.id }) }); }
       else if (v === 'store') { if (item) choices.unshift(use('store', 'Put it away')); else if (!carrying && s.life?.items.some((i) => i.state === 'stored')) choices.push({ label: 'Take something out', run: panel('fetch') }); }
       else if (v === 'dress') { if (!carrying) choices.push({ label: VERBS.dress.label, run: panel('closet') }); }
+      else if (isGame(v)) { if (!carrying) choices.push(...(here ? [two(v)] : []), ...(GAMES[v].alone ? [use(v)] : [])); }
       else if (v === 'stock') { if (!carrying) choices.push(use('stock')); }
       else if (v === 'load') { if (dirty && !carrying) choices.push(use('load')); }
       else if (v === 'cuddle') { if (here) choices.push(two('cuddle'), two('head_on_shoulder'), two('lap_rest')); }

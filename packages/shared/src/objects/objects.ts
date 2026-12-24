@@ -1,5 +1,6 @@
 import { CURTAINS } from '../house/openings';
 import { DOORS, OPEN_ROOMS, ROOMS, ROOM_IDS, WALL_OUT, roomCentre } from '../house/plan';
+import { GAMES, GOAL, RIM, type GameId } from '../play/games';
 import type { Anchor, HouseObject, Vec3, Verb, VerbId } from './types';
 
 export const VERBS: Record<VerbId, Verb> = {
@@ -22,6 +23,7 @@ export const VERBS: Record<VerbId, Verb> = {
   stock: { id: 'stock', label: 'Refill the ration', mode: 'solo' },
   dress: { id: 'dress', label: 'Change clothes', mode: 'solo' },
   load: { id: 'load', label: 'Load the dishwasher', mode: 'solo' },
+  ...(Object.fromEntries((Object.keys(GAMES) as GameId[]).map((id) => [id, { id, label: GAMES[id].alone ?? GAMES[id].name, mode: GAMES[id].alone ? 'either' : 'pair', pair: id } satisfies Verb])) as Record<GameId, Verb>),
 };
 
 const HALF = Math.PI / 2;
@@ -132,6 +134,13 @@ const DRESSED: readonly HouseObject[] = [
   put('yoga_mats', 'Mats', 'ball_room', 'mats', [1.7, 0.012, 1.8], 13.0, 20.3, 0, { soft: true, doings: ['stretch'], anchors: [stand('a', -0.45, 0, 0), stand('b', 0.45, 0, 0)] }),
   put('mirror_wall', 'Mirror wall', 'ball_room', 'mirror', [5, 2.4, 0.06], 17.4, 15.64, 0, { wood: 'oak' }), plant('plant_ball', 'ball_room', 21.5, 21.0, 1.6),
   put('party_lights', 'Light show', 'ball_room', 'party_lights', [0.5, 1.2, 0.3], 21.56, 16.05, -HALF, { wood: 'walnut', power: { on: 'Start the light show', off: 'Stop the light show', start: false } }),
+  // Games: a football pitch in the west half, a basketball key in the east half.
+  put('turf', 'Football', 'indoor_games', 'turf', [3.8, 0.006, 8.4], 24.36, 2, HALF, { soft: true, verbs: ['penalties'] }),
+  put('court', 'Basketball', 'indoor_games', 'court', [3.8, 0.006, 7.8], 32.7, 2, HALF, { soft: true, verbs: ['one_on_one', 'free_throws', 'three_points'] }),
+  put('goal', 'Goal', 'indoor_games', 'goal', [GOAL.z1 - GOAL.z0 + 0.1, GOAL.h + 0.05, 0.6], GOAL.x - 0.28, 2, HALF),
+  put('hoop', 'Hoop', 'indoor_games', 'hoop', [1.1, 0.75, 0.4], RIM.board - 0.09, 2, -HALF, { soft: true, lift: RIM.y - 0.12 }),
+  put('board_football', 'Scoreboard', 'indoor_games', 'scoreboard', [1.3, 0.56, 0.05], 22.9, 3.86, Math.PI, { soft: true, lift: 2.05, wood: 'walnut' }),
+  put('board_basketball', 'Scoreboard', 'indoor_games', 'scoreboard', [1.3, 0.56, 0.05], 32.4, 3.86, Math.PI, { soft: true, lift: 2.05, wood: 'walnut' }),
   // Waiting for a pet.
   put('pet_house', 'Pet house', 'pet_room', 'pet_house', [0.9, 0.85, 0.9], 32.0, 4.75, 0, { wood: 'oak', colour: '#a5573c' }), put('pet_bowls', 'Bowls', 'pet_room', 'bowls', [0.6, 0.08, 0.3], 33.4, 4.4, 0, { soft: true, doings: ['feed_pet'], anchors: [stand('a', -0.32, 0.6), stand('b', 0.32, 0.6)] }),
   put('grooming_table', 'Grooming table', 'pet_room', 'table', [1.1, 0.85, 0.6], 36.4, 4.45, 0, { wood: 'oak', verbs: ['put_down'], surface: 0.85, doings: ['groom_pet'], anchors: [stand('a', -0.36, 0.68), stand('b', 0.36, 0.68)] }), put('toy_basket', 'Toy basket', 'pet_room', 'basket', [0.5, 0.42, 0.5], 38.7, 8.2, 0, { doings: ['play_pet'], anchors: [{ id: 'a', at: [-0.72, 0, 0], yaw: HALF, pose: 'stand' }, { id: 'b', at: [0, 0, -0.72], yaw: 0, pose: 'stand' }] }), put('pet_rug', 'Rug', 'pet_room', 'rug', [3, 0.012, 2.2], 35.2, 6.6, 0, { colour: '#5e7a5a', soft: true }),

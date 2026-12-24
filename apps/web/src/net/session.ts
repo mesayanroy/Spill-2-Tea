@@ -1,11 +1,11 @@
-import { CODE_REPLACED, INTERP_DELAY_MS, InterpBuffer, LEVELS_OF_TRUST, PAIRS, TICKS_PER_SEC, itemById, type Asked, type ChatLine, type CookView, type Doorstep, type LifeView, type Look, type MoveMsg, type NoteRead, type PairId, type PairView, type PetCard, type PetSays, type PetView, type PlayerView, type Pose, type Reaction, type ThingView, type Unwrapped, type WishName, type WishOf, type WorkResult } from '@s2t/shared';
+import { CODE_REPLACED, INTERP_DELAY_MS, InterpBuffer, LEVELS_OF_TRUST, PAIRS, TICKS_PER_SEC, itemById, type Asked, type ChatLine, type CookView, type GameView, type Doorstep, type LifeView, type Look, type MoveMsg, type NoteRead, type PairId, type PairView, type PetCard, type PetSays, type PetView, type PlayerView, type Pose, type Reaction, type ThingView, type Unwrapped, type WishName, type WishOf, type WorkResult } from '@s2t/shared';
 import { Client, type Room } from '@colyseus/sdk';
 import { get, set, tell } from '../store';
 import { live, serverNow } from '../world';
 import { SERVER, api, forget, signOut, token } from './account';
 import { startVoice, stopVoice } from './voice';
 
-type HomeStateView = { players: Map<string, PlayerView>; things: Map<string, Omit<ThingView, 'spot'> & { x: number; y: number; z: number; yaw: number }>; on: Map<string, boolean>; pair?: PairView; cook?: CookView; pet?: PetView & { bx: number; bz: number } };
+type HomeStateView = { players: Map<string, PlayerView>; things: Map<string, Omit<ThingView, 'spot'> & { x: number; y: number; z: number; yaw: number }>; on: Map<string, boolean>; pair?: PairView; cook?: CookView; game?: GameView; pet?: PetView & { bx: number; bz: number } };
 type Room_ = Room<unknown, HomeStateView>;
 
 let room: Room_ | null = null;
@@ -149,6 +149,8 @@ function mirror(state: HomeStateView, me: string) {
   const p = state.pair, c = state.cook, s = get();
   live.pair = p?.id ? { id: p.id, action: p.action, a: p.a, b: p.b, object: p.object, x: p.x, z: p.z, yaw: p.yaw, askedAt: p.askedAt, startAt: p.startAt, stopAt: p.stopAt || (letGo.id === p.id ? letGo.at : 0) } : null;
   live.cook = c?.recipe ? { recipe: c.recipe, step: c.step, stepAt: c.stepAt, chop: c.chop, stir: c.stir } : null;
+  const g = state.game;
+  live.game = g?.kind ? { kind: g.kind, a: g.a, b: g.b, turn: g.turn, na: g.na, nb: g.nb, sa: g.sa, sb: g.sb, shotAt: g.shotAt, aim: g.aim, high: g.high, power: g.power, guard: g.guard, guardAt: g.guardAt, result: g.result, over: g.over } : null;
   state.on.forEach((on, id) => { live.on.set(id, on); });
   if (state.pet?.kind) { const { x, z, yaw, speed, act, ball, bx, bz } = state.pet; Object.assign(live.pet, { x, z, yaw, speed, act, ball, bx, bz }); }
   live.things.clear();

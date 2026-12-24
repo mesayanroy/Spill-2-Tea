@@ -1,6 +1,7 @@
 import type { HouseObject, ModelKind } from '@s2t/shared';
 import * as THREE from 'three';
 import { FITTINGS } from './fittings';
+import { PLAY } from './games';
 import { GYM, barbell, dumbbell } from './gym';
 import { Kit, cabinet, wood, type Make, type Mat } from './kit';
 import { M, fabric, glow, lit, paint, stoneTop } from './materials';
@@ -31,6 +32,7 @@ const MAKE: Record<ModelKind, Make> = {
   party_lights(k, o, w, h, d) { k.box(wood(o), w, h, d, [0, 0, 0], 0.012); for (const [y, r] of [[0.32, 0.17], [0.72, 0.12], [0.98, 0.06]] as const) { k.put(paint('#1c1c1e', 0.8), new THREE.CylinderGeometry(r, r, 0.012, 32), [0, y, d / 2], [Math.PI / 2, 0, 0]); k.put(M.brass, new THREE.TorusGeometry(r, 0.005, 8, 40), [0, y, d / 2 + 0.006]); } },
   ...FITTINGS,
   ...GYM,
+  ...PLAY,
   sofa(k, o, w, h, d) {
     const c = fabric(o.model.colour!), n = 3, arm = 0.17, seat = (w - arm * 2) / n;
     for (const x of [-1, 1]) for (const z of [-1, 1]) k.rod(M.walnut, 0.014, 0.13, [x * (w / 2 - 0.12), 0, z * (d / 2 - 0.12)], 0.022);

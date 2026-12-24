@@ -1,4 +1,5 @@
 import type { CareId } from '../life/economy';
+import { GAMES, type GameId } from '../play/games';
 import { DOINGS, type DoingId, type SharedDoing } from './doings';
 import type { PairId } from './types';
 
@@ -8,7 +9,7 @@ export type PairAction = {
   ask: string;
   /** What it counts as. Nothing is earned before `minSec` has passed. */
   care: CareId | null;
-  where: 'stand' | 'sofa' | 'bed' | 'table' | 'stove' | 'tea' | 'spots';
+  where: 'stand' | 'sofa' | 'bed' | 'table' | 'stove' | 'tea' | 'spots' | 'game';
   minSec: number;
   /** Ends by itself after this long. 0 means it goes on until someone stops. */
   maxSec: number;
@@ -48,6 +49,7 @@ export const PAIRS: Record<PairId, PairAction> = {
   tea: p('tea', 'Tea together', '{name} is making tea for two', 'tea', 'tea', 8, 14, { hidden: true }),
   cook: p('cook', 'Cook together', '{name} would like to cook with you', null, 'stove', 0, 0, { hidden: true }),
   eat: p('eat', 'Eat together', '{name} asks you to the table', null, 'table', 8, 14, { hidden: true }),
+  ...(Object.fromEntries((Object.keys(GAMES) as GameId[]).map((id) => [id, p(id, GAMES[id].alone ? `${GAMES[id].name} together` : GAMES[id].name, GAMES[id].ask, 'sport', 'game', 0, 0, { hidden: true })])) as Record<GameId, PairAction>),
   give: p('give', 'Give the gift', '{name} has something for you', null, 'stand', 1.5, 2.5, { hidden: true }),
 };
 export const isPair = (id: string): id is PairId => Object.hasOwn(PAIRS, id);

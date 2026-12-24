@@ -1,4 +1,5 @@
 import { Choice, Design } from '../content/looks';
+import { GuardMsg, ShootMsg } from '../play/games';
 import { z } from 'zod';
 import type { PetCard } from '../pet/pet';
 
@@ -84,6 +85,10 @@ export const Wish = {
   wear: Choice,
   /** Has a garment made, for oneself or as a present for the other. */
   design: Design,
+  /** Kicks or throws: where one aims and how long one pressed. The server works out the rest. */
+  shoot: ShootMsg,
+  /** Dives or jumps to stop the other's ball. */
+  guard: GuardMsg,
   buy: z.object({ item: id, key: id }),
   wrap: z.object({ owned: id, card: z.string().trim().max(200) }),
   react: z.object({ kind: z.enum(['gift', 'meal']), id, reaction: z.enum(['loved', 'nice', 'not_for_me']) }),

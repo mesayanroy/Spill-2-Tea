@@ -8,6 +8,7 @@ import { taken } from '../avatar/moment';
 import { live, serverNow } from '../world';
 import { Cooking } from './Cooking';
 import { Command } from '../pet/Command';
+import { GameHud } from '../play/GameHud';
 import { Panels } from './Panels';
 import { toggleMute } from '../net/voice';
 import { set, useStore } from '../store';
@@ -28,6 +29,7 @@ export function Hud() {
       <Mist />
       <Shade />
       <Reps />
+      <GameHud />
       <div className="dot" />
       <Looking />
       <Life />

@@ -3,6 +3,7 @@ import { get } from '../store';
 import { live, serverNow } from '../world';
 import { bakingHands, busyFor, loading } from '../house/oven';
 import { itemById } from '@s2t/shared';
+import { diving, poseInGame, spotInGame } from '../play/play';
 import type { Drive } from './Body';
 import { part, restOf, type Spot } from './moment';
 
@@ -20,6 +21,7 @@ export function driveOf(who: Who, walking: Pose): Omit<Drive, 'talk'> {
     return { ...base, ...part(p, p.a === id ? 'a' : 'b', from, now, lead) };
   }
   const seat = live.seat[who], r = seat ? restOf(seat) : null;
+  if (live.game && live.busy[who] === 'play') return { ...base, ...spotInGame(who, walking), pose: poseInGame(who), w: 1 };
   if (r) return { ...base, x: r.x, z: r.z, yaw: r.yaw, lift: r.lift, speed: doing(live.busy[who] || p?.action || '')?.hands === 'run' ? 2.3 : 0, rest: r.rest, clip: null, pose: handsFor(who), w: 1 };
   return { ...base, x: walking.x, z: walking.z, yaw: walking.yaw, speed: walking.speed, pose: handsFor(who), w: 1 };
 }
@@ -31,13 +33,14 @@ export const inMoment = (): boolean => !!live.pair && [live.pair.a, live.pair.b]
 export const held = (): boolean => (inMoment() && !(live.pair!.action === 'hold_hands' && live.pair!.a === get().memberId)) || !!live.seat.me;
 
 /** Changes whenever something new begins, so the view can turn to it once. */
-export const occasion = (): string => `${live.pair?.id ?? ''}|${live.seat.me}|${live.busy.me}`;
+export const occasion = (): string => `${live.pair?.id ?? ''}|${live.seat.me}|${live.busy.me}${live.game ? `|${live.game.na}${live.game.nb}${live.game.turn}` : ''}`;
 /** Where the eyes go as something begins: to the partner, the pan or the desk. The mouse always wins afterwards. */
 export function aim(yaw: number): { look: number; pitch: number } {
   const me = live.me, busy = live.busy.me, p = live.pair, head = live.body.partner?.rig.at('Bip01 Head');
   if (busy === 'cook' || busy === 'wash') return { look: yaw, pitch: -0.6 };
   if (busy === 'work') return { look: yaw, pitch: -0.12 };
   if (busy === 'load') return { look: yaw, pitch: -0.7 };
+  if (busy === 'play') return { look: yaw, pitch: live.game?.kind === 'penalties' ? -0.12 : 0.12 };
   const d = doing(busy || p?.action || '');
   if (d && d.hands !== 'rest') return { look: yaw, pitch: { rub: -0.6, brush: -0.05, face: 0, keys: -0.78, paint: -0.15, pour: -0.5, fold: -0.5, iron: -0.6, bell: -0.3, read: -0.72, run: 0, curl: -0.1, squat: 0, bench: 0, legs: -0.3, push: -0.05, pull: 0.1, write: 0, stretch: 0.05, look: 0.3, snack: -0.55, stroke: -0.75, feed: -0.95, type: -0.1, bake: -0.55, shoes: -0.9 }[d.hands] };
   if (d && p?.action === 'watch') return { look: yaw, pitch: -0.04 };
@@ -63,6 +66,7 @@ export function handsFor(who: Who): RolePose | null {
   const busy = live.busy[who], pair = live.pair?.action as PairId | undefined, seat = live.seat[who];
   const hands = (contacts: C, more: Partial<RolePose> = {}): RolePose => ({ ...calm, ...more, contacts });
   const down = { palm: [0, -1, 0], curl: 0.25 } as const;
+  if (busy === 'play') return live.game ? poseInGame(who) : null;
   const load = itemById(live.things.get(live.carry[who])?.what ?? '');
   if (load && load.stands !== 'top' && !live.pair) return hands([
     { hand: 'L', to: 'space', offset: [0.23, 0.86, 0.36], fingers: [-0.1, -0.2, 1], palm: [-1, 0.2, 0], curl: 0.2 },
@@ -151,6 +155,7 @@ export const beat = (every: number, by = 0): number => 0.5 - 0.5 * Math.cos((((s
 /** Hands that need no other body: at a counter, a desk or a table. */
 export function soloHands(who: Who): void {
   const body = live.body[who], r = handsFor(who), other = live.body[who === 'me' ? 'partner' : 'me'] ?? body;
+  if (body && diving(who)) { body.stretch(); return; }
   if (!body || !r) return;
   const s = spotOf(live.seat[who]), at = s ? { x: s.at[0], z: s.at[2], yaw: s.yaw } : { x: body.at.x, z: body.at.z, yaw: body.at.yaw };
   if (s?.anchor.pose === 'sit') { at.x += Math.sin(at.yaw) * 0.36; at.z += Math.cos(at.yaw) * 0.36; }

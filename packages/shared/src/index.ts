@@ -24,3 +24,4 @@ export * from './life/view';
 export * from './objects/poses';
 export * from './pet/pet';
 export * from './pet/commands';
+export * from './play/games';

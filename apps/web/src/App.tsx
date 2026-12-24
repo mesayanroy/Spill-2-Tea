@@ -7,6 +7,7 @@ import { Stage } from './avatar/Stage';
 import { House } from './house/House';
 import { ThingColliders, Things } from './house/Things';
 import { Moving } from './house/Moving';
+import { Games } from './play/Games';
 import { Sky } from './house/Sky';
 import { arrive } from './net/session';
 import { Colliders, Player } from './player/Player';
@@ -41,6 +42,7 @@ export function App() {
               <Stage />
               <Things />
               <Moving />
+              <Games />
               <House />
               <Sky />
               <Warmup effects={!lite} />

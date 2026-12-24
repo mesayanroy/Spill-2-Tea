@@ -2,7 +2,7 @@ import { Room, type Client, type Deferred } from '@colyseus/core';
 import { schema, t, type SchemaType } from '@colyseus/schema';
 import {
   ASK_RANGE, ASK_SECONDS, CODE_REPLACED, ChatMsg, EXIT_SEC, HURRY_SPEED, LOW_MOOD, MOODS, MoveMsg, OBJECTS, PAIRS, POSES, REACH, RECIPES, STOVE, DRIVE, HANG, itemById, misplaced, spotPrint, RECONNECT_SECONDS, VERBS, Wish,
-  COATS, DOINGS, MAX_RULES, doing, freeNear, isPair, parse, mealQuality, moveAllowed, objectById, reach, roleSpot, roomAt, spotOf, standingPlace, toHouse,
+  COATS, DOINGS, GAMES, SCORES, WIND_UP, flightOf, isGame, standOf, type GameId, type GameView, type ShootMsg, MAX_RULES, doing, freeNear, isPair, parse, mealQuality, moveAllowed, objectById, reach, roleSpot, roomAt, spotOf, standingPlace, toHouse,
   type Asked, type ChatLine, type DoingId, type Doorstep, type FloorSpot, type HouseObject, type NoteRead, type PairId, type ThingKind, type PairView, type Event as PetEvent, type PetCard, type PetNeeds, type PetSays, type VerbId, type WishName, type WishOf,
 } from '@s2t/shared';
 import { randomUUID } from 'node:crypto';
@@ -39,7 +39,13 @@ export const Pair = schema({
   askedAt: t.number().default(0), startAt: t.number().default(0), stopAt: t.number().default(0),
 }, 'Pair');
 export const Cook = schema({ recipe: t.string().default(''), step: t.number().default(0), stepAt: t.number().default(0), chop: t.string().default(''), stir: t.string().default('') }, 'Cook');
-export const HomeState = schema({ players: t.map(Player), things: t.map(Thing), pair: Pair, cook: Cook, pet: PetState, on: t.map('boolean'), now: t.number().default(0) }, 'HomeState');
+export const Game = schema({
+  kind: t.string().default(''), a: t.string().default(''), b: t.string().default(''), turn: t.string().default(''),
+  na: t.number().default(0), nb: t.number().default(0), sa: t.number().default(0), sb: t.number().default(0),
+  shotAt: t.number().default(0), aim: t.number().default(0), high: t.number().default(0), power: t.number().default(0),
+  guard: t.string().default(''), guardAt: t.number().default(0), result: t.string().default(''), over: t.number().default(0),
+}, 'Game');
+export const HomeState = schema({ players: t.map(Player), things: t.map(Thing), pair: Pair, cook: Cook, game: Game, pet: PetState, on: t.map('boolean'), now: t.number().default(0) }, 'HomeState');
 export type HomeState = SchemaType<typeof HomeState>;
 
 export type SeatAuth = { memberId: string; homeId: string; name: string; avatar: string };
@@ -76,6 +82,7 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
     this.state.pair = new Pair();
     this.state.cook = new Cook();
     this.state.pet = new PetState();
+    this.state.game = new Game();
     this.clock.setInterval(() => { this.state.now = Date.now(); }, 5000);
     this.clock.setInterval(() => void this.minute(), 30_000);
 
@@ -135,7 +142,7 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
         this.clientOf(you)?.send('asked', { id, action: 'adopt', text: `${p.name} would like to bring home a ${m.kind} with you: ${m.coat}, called ${m.name}`, until } satisfies Asked);
         this.clientOf(me)?.send('ask_sent', { id, action: 'adopt', until });
       },
-      stand: (me, p, m) => { if (!this.inPair(me) && p.seat) this.leaveSeat(me, p, m); },
+      stand: (me, p, m) => { if (!this.inPair(me) && p.seat && p.busy !== 'play') this.leaveSeat(me, p, m); },
       ask: (me, p, m) => { this.ask(me, p, m.action, m.object ?? ''); },
       answer: (me, _p, m) => this.answer(me, m.id, m.yes),
       take: (_me, p, m) => {
@@ -224,6 +231,8 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
         client.send('work_result', r);
         await this.tellAll();
       },
+      shoot: (me, _p, m) => { this.shoot(me, m); },
+      guard: (me, _p, m) => { this.guard(me, m.to); },
       cook_step: (me, _p, m) => this.cookStep(me, m.step, m.score),
       mood: async (me, _p, m) => { await HomeRoom.life.feel(this.homeId, me, {}, MOODS[m.mood]); await this.tellAll(); },
       admit: async (_me, _p, m) => { await HomeRoom.accounts.answer(this.homeId, m.id, m.yes); await this.door(); await this.tellAll(); },
@@ -327,7 +336,7 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
         });
         break;
       }
-      default: break;
+      default: if (isGame(v.id) && GAMES[v.id].alone) this.startGame(v.id, me, ''); break;
     }
   }
   /** A thing done alone for a few seconds. X stops it, and then nothing has happened. */
@@ -401,11 +410,12 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
     if (p.busy || q.busy) throw new Refused('partner_busy');
     const room = roomAt(p.x, p.z);
     if (a.where === 'stand' ? Math.hypot(p.x - q.x, p.z - q.z) > ASK_RANGE || roomAt(q.x, q.z) !== room : roomAt(q.x, q.z) !== room) throw new Refused('too_far');
-    const wanted = { stand: null, sofa: 'sofa', bed: 'bed', table: 'table', stove: null, tea: 'tea_counter', spots: null }[a.where];
+    const wanted = { stand: null, sofa: 'sofa', bed: 'bed', table: 'table', stove: null, game: null, tea: 'tea_counter', spots: null }[a.where];
     if (wanted && (o?.model.kind !== wanted || o.room !== room)) return;
     if (a.where === 'spots' && (o?.room !== room || !o.doings?.includes(action as DoingId))) return;
     if (doing(action)?.pet && !this.pet) throw new Refused('no_pet');
     if (a.where === 'stove' && room !== 'main_kitchen') return;
+    if (a.where === 'game' && (o?.room !== room || !o.verbs.includes(action as VerbId))) return;
     if (a.where === 'table' && !this.mealOn(object).length) throw new Refused('nothing_to_eat');
     if (['sofa', 'bed', 'spots'].includes(a.where) && o!.anchors.some((s) => { const u = `${o!.id}/${s.id}`; return this.taken(u) && p.seat !== u && q.seat !== u; })) throw new Refused('taken');
     const gift = action === 'give' ? p.carry : '';
@@ -433,6 +443,7 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
     this.closeQuestion(yes ? 'yes' : 'not_now'); // a "not now" changes nothing else, by design
     if (!yes) return;
     if (k.action === 'adopt') { void this.adopted(k.pet!); return; }
+    if (isGame(k.action)) { this.startGame(k.action, k.from, me); return; }
     if (k.action === 'cook') { this.startCook(k.from, me); return; }
     const [a, b] = PAIRS[k.action].askerIsB ? [me, k.from] : [k.from, me];
     this.begin(k.action, a, b, k.object, k.gift);
@@ -490,7 +501,8 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
   private stop(me: string) {
     const s = this.state.pair, p = this.state.players.get(me);
     if (this.question?.from === me) this.closeQuestion('left');
-    if (this.state.cook.recipe && (this.state.cook.chop === me || this.state.cook.stir === me)) this.endCook();
+    if (this.state.game.kind && [this.state.game.a, this.state.game.b].includes(me)) this.endGame();
+    else if (this.state.cook.recipe && (this.state.cook.chop === me || this.state.cook.stir === me)) this.endCook();
     else if (p?.seat && !this.inPair(me)) this.leaveSeat(me, p);
     if (!this.inPair(me) || s.stopAt) return;
     s.stopAt = Date.now();
@@ -510,6 +522,62 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
         this.putAt(who, q, free);
       }
     }, EXIT_SEC * 1000);
+  }
+
+  // ---- Games ------------------------------------------------------------------------------------------------------
+
+  private gameTimers: { clear: () => void }[] = [];
+  private guardedAt = 0;
+  private startGame(kind: GameId, a: string, b: string) {
+    const g = this.state.game, both = [a, b].filter(Boolean).map((id) => this.state.players.get(id));
+    if (g.kind) throw new Refused('taken');
+    if (both.some((q) => !q || q.busy || q.carry)) { this.clientOf(a)?.send('sorry', 'hands_full'); return; }
+    Object.assign(g, { kind, a, b, turn: a, na: 0, nb: 0, sa: 0, sb: 0, shotAt: 0, aim: 0, high: 0, power: 0, guard: '', guardAt: 0, result: '', over: 0 } satisfies GameView);
+    this.lineUp();
+  }
+  /** Everybody to their place for the next ball. */
+  private lineUp() {
+    const g = this.state.game;
+    for (const id of [g.a, g.b]) { const p = this.state.players.get(id); if (p) Object.assign(p, standOf(g, id), { seat: `play/${id === g.turn ? 'shooter' : 'other'}`, busy: 'play', speed: 0, motion: 'idle' }); }
+  }
+  private shoot(me: string, m: ShootMsg) {
+    const g = this.state.game, now = Date.now();
+    if (!g.kind || g.turn !== me || g.shotAt || g.over) return;
+    const early = g.guardAt && now - g.guardAt < 1000; // a keeper already on the way down stays there
+    Object.assign(g, { shotAt: now, aim: m.a, high: m.b, power: m.power, result: '', ...(early ? {} : { guard: '', guardAt: 0 }) });
+    const later = (s: number, f: () => void) => { this.gameTimers.push(this.clock.setTimeout(f, s * 1000)); };
+    later(WIND_UP + flightOf(g).crossAt, () => { // now a dive or a jump can no longer change anything
+      const f = flightOf(g);
+      later(Math.max(0, f.decided - f.crossAt), () => {
+        g.result = f.result;
+        const first = g.turn === g.a, won = SCORES.has(f.result) ? 1 : 0;
+        if (first) { g.na++; g.sa += won; } else { g.nb++; g.sb += won; }
+        later(2.1, () => { this.nextBall(first); });
+      });
+    });
+  }
+  private nextBall(first: boolean) {
+    const g = this.state.game, most = GAMES[g.kind as GameId].shots, id = `${g.a}${g.sa}`;
+    this.gameTimers = [];
+    if (g.na >= most && (!g.b || g.nb >= most)) { g.over = Date.now(); this.gameTimers.push(this.clock.setTimeout(() => { if (`${g.a}${g.sa}` === id) this.endGame(); }, 6000)); return; }
+    Object.assign(g, { turn: g.b && first ? g.b : g.a, shotAt: 0, guard: '', guardAt: 0, result: '' });
+    this.lineUp();
+  }
+  private guard(me: string, to: 'left' | 'right' | 'up') {
+    const g = this.state.game, now = Date.now();
+    if (!g.b || ![g.a, g.b].includes(me) || g.turn === me || g.over || g.result || !['penalties', 'one_on_one'].includes(g.kind) || now - this.guardedAt < 1200) return;
+    if (g.shotAt && now > g.shotAt + (WIND_UP + flightOf(g).crossAt) * 1000) return;
+    this.guardedAt = now;
+    g.guard = g.kind === 'penalties' ? to : 'up'; g.guardAt = now;
+  }
+  /** Everyone who had a fair go feels better for it, whoever won and however it ended. */
+  private endGame() {
+    const g = this.state.game, { a, b, na, nb } = g;
+    for (const x of this.gameTimers.splice(0)) x.clear();
+    for (const id of [a, b]) { const p = this.state.players.get(id); if (!p) continue; p.seat = ''; p.busy = ''; this.putAt(id, p, freeNear({ x: p.x, z: p.z })); }
+    Object.assign(g, { kind: '', a: '', b: '', turn: '', shotAt: 0, result: '', over: 0 });
+    const good = b ? Math.min(na, nb) >= 3 : na >= 3, needs = { fitness: 3, energy: -5, mood: 5 };
+    if (good) void (b ? HomeRoom.life.care(this.homeId, 'sport', a, { together: true, key: randomUUID(), needs }) : HomeRoom.life.feel(this.homeId, a, needs)).then(() => this.tellAll()).catch((e: Error) => { console.error('a game could not be counted:', e.message); });
   }
 
   // ---- The pet ----------------------------------------------------------------------------------------------------
