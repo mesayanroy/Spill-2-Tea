@@ -1,4 +1,5 @@
 import { WALLS, solidSpans } from '../house/walls';
+import { sameFlight } from '../house/stairs';
 import { HURRY_SPEED } from './protocol';
 
 type P = { x: number; z: number };
@@ -19,6 +20,7 @@ export function crossesWall(a: P, b: P): boolean {
 
 /** A loose check: the two players trust each other, so this only stops nonsense. */
 export function moveAllowed(a: P, b: P, seconds: number): boolean {
+  if (sameFlight(a, b)) return true;
   const limit = HURRY_SPEED * 1.5 * Math.min(Math.max(seconds, 0), 5) + 0.6;
   return Math.hypot(b.x - a.x, b.z - a.z) <= limit && !crossesWall(a, b);
 }

@@ -2,6 +2,7 @@ import { Canvas } from '@react-three/fiber';
 import { Physics } from '@react-three/rapier';
 import { Suspense, useEffect } from 'react';
 import { Partner } from './avatar/Partner';
+import { Pet } from './pet/Pet';
 import { Stage } from './avatar/Stage';
 import { House } from './house/House';
 import { Things } from './house/Things';
@@ -34,6 +35,7 @@ export function App() {
                 <Player />
               </Physics>
               <Partner effects={!lite} />
+              <Pet effects={!lite} />
               <Stage />
               <Things />
               <House />

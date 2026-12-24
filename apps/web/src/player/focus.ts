@@ -1,4 +1,4 @@
-import { ASK_RANGE, LOW_MOOD, OBJECTS, PAIRS, REACH, VERBS, footprint, reach, roomAt, type PairId } from '@s2t/shared';
+import { ASK_RANGE, DOINGS, LOW_MOOD, OBJECTS, PAIRS, REACH, VERBS, doing, footprint, reach, roomAt, type PairId } from '@s2t/shared';
 import { get, set } from '../store';
 import { placed } from '../house/Things';
 import { ask, askLabel, wish } from '../net/session';
@@ -35,14 +35,19 @@ export function look(): Focus | null {
     if (t.kind === 'dish' && t.place === 'dining_table') choices.unshift(...eating(!!here));
     if (choices.length) found.push({ far: far - 0.3, focus: { key: t.id, name: t.kind === 'dish' ? 'Vegetable pulao' : mine ? 'A gift for you' : 'Your gift', choices } });
   }
+  if (s.pet && !carrying && !live.seat.me) {
+    const p = live.pet, tall = s.pet.kind === 'dog' ? 0.65 : 0.42, far = Math.hypot(p.x - me.x, p.z - me.z) < REACH ? hit(p.x - 0.3, 0, p.z - 0.3, p.x + 0.3, tall, p.z + 0.3, d) : Infinity;
+    const order = (label: string, text: string): Choice => ({ label, run: () => wish('pet_say', { text }) });
+    if (far < Infinity) found.push({ far: far - 0.2, focus: { key: 'pet', name: s.pet.name, choices: [{ label: 'Stroke', run: () => wish('pet_stroke', {}) }, order('Sit', 'sit'), order('Follow me', 'follow'), order('Stay here', 'stay'), ...(s.pet.needs.trust >= 25 ? [order('Fetch the ball', 'fetch ball')] : []), { label: 'Trick book', run: () => { document.exitPointerLock(); set({ panel: 'pet' }); } }] } });
+  }
   for (const o of OBJECTS) {
-    if (o.room !== live.room || !o.verbs.length || reach(o, me.x, me.z) > REACH || live.seat.me.startsWith(`${o.id}/`)) continue;
+    if (o.room !== live.room || !(o.verbs.length || o.doings || o.power || o.id === 'pet_house') || reach(o, me.x, me.z) > REACH || (live.seat.me.startsWith(`${o.id}/`) && !o.doings)) continue;
     const f = footprint(o), far = hit(f.x0 - 0.05, 0, f.z0 - 0.05, f.x1 + 0.05, f.height + 0.05, f.z1 + 0.05, d);
     if (far === Infinity) continue;
     const use = (verb: string, label = VERBS[verb as keyof typeof VERBS].label): Choice => ({ label, run: () => wish('use', { object: o.id, verb }) }), two = (id: PairId): Choice => ({ label: askLabel(id), run: () => ask(id, o.id) });
     const dirty = [...live.things.values()].some((t) => t.dirty), choices: Choice[] = [];
     if (carrying && o.verbs.includes('put_down')) choices.push(use('put_down', carrying.kind === 'gift' ? 'Leave the gift here' : 'Put the dish here'));
-    for (const v of o.verbs) {
+    for (const v of live.seat.me.startsWith(`${o.id}/`) ? [] : o.verbs) {
       if (v === 'put_down') continue;
       if (v === 'shop') choices.push({ label: 'Browse the shop', run: () => { document.exitPointerLock(); set({ panel: 'shop' }); } });
       else if (v === 'wrap') { if (!carrying && s.partner && s.life?.items.some((i) => i.state === 'stored')) choices.push({ label: 'Wrap a gift', run: () => { document.exitPointerLock(); set({ panel: 'wrap' }); } }); }
@@ -54,6 +59,16 @@ export function look(): Focus | null {
       else if (v === 'wash') { if (dirty) choices.push(use('wash')); }
       else choices.push(use(v));
     }
+    for (const id of o.doings ?? []) {
+      const d = DOINGS[id];
+      if (carrying) break;
+      if (doing(id)!.pet && !s.pet) continue;
+      if ('together' in d && here && o.anchors.length > 1) choices.push({ label: d.together.label, run: () => ask(id as PairId, o.id) });
+      choices.push({ label: d.label, run: () => wish('use', { object: o.id, verb: id }) });
+    }
+    if (o.room === 'pet_room' && !s.pet && s.partner && ['pet_house', 'pet_bowls', 'toy_basket'].includes(o.id)) choices.push({ label: 'Bring a pet home', run: () => { document.exitPointerLock(); set({ panel: 'adopt' }); } });
+    if (o.id === 'pet_house' && s.pet) choices.push({ label: 'Trick book', run: () => { document.exitPointerLock(); set({ panel: 'pet' }); } });
+    if (o.power) { const on = !!live.on.get(o.id); choices.push({ label: on ? o.power.off : o.power.on, run: () => wish('power', { object: o.id, on: !on }) }); }
     if (choices.length) found.push({ far, focus: { key: o.id, name: o.name, choices } });
   }
   return found.sort((a, b) => a.far - b.far)[0]?.focus ?? null;

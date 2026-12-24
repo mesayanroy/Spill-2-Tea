@@ -32,6 +32,11 @@ export const WINDOWS: readonly WindowDef[] = [
   w('temple', 'x', 3.25, 13.9, 0.9, 1.5, 2.4),
 ];
 
+/** Everything that has curtains: most windows, and the glass door of the main bedroom. The order gives each its name. */
+export const CURTAINS: readonly { id: string; room: RoomId; axis: Axis; wall: number; centre: number; width: number; head: number; inward: 1 | -1 }[] = [
+  ...WINDOWS.filter((x) => x.curtains), { room: 'main_bedroom' as const, axis: 'x' as const, wall: 3.25, centre: 8.5, width: 2.4, head: 2.2 },
+].map((x, i) => ({ id: `curtain_${i + 1}`, room: x.room, axis: x.axis, wall: x.wall, centre: x.centre, width: x.width, head: x.head, inward: x.wall === 0 || x.wall === 3.25 ? 1 : -1 }));
+
 /** Openings in the ceiling, for rooms with no outer wall of their own. */
 export const SKYLIGHTS: Partial<Record<RoomId, readonly RectT[]>> = {
   living_room: [[18.6, 6.4, 21.4, 8.6], [26.6, 6.6, 29.8, 8.6]],

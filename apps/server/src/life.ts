@@ -1,8 +1,8 @@
 import {
-  CARE, COINS_START, DAILY_COST, NEEDS_START, PAID_SESSIONS_PER_DAY, PAIR_COINS_PER_DAY, TASKS_PER_SESSION,
+  CARE, COINS_START, PET_START, changePet, petThrough, DAILY_COST, NEEDS_START, PAID_SESSIONS_PER_DAY, PAIR_COINS_PER_DAY, TASKS_PER_SESSION,
   bondGain, change, daysBetween, health, heartsFor, houseDay, itemById, levelFor, liveThrough, neglectBond, neglectCoins, neglectHearts,
   pairCoins, pay, promotion, reactionEffect, recipeById, withinDay,
-  type CareId, type JobId, type LifeView, type Needs, type NeedsChange, type Reaction, type TaskView,
+  type CareId, type JobId, type LifeView, type Needs, type NeedsChange, type PetCard, type PetNeeds, type Reaction, type TaskView,
 } from '@s2t/shared';
 import { TASKS, grade, shuffle, viewOf, workQuality } from '@s2t/shared/work';
 import type { Db, Sql } from './db';
@@ -263,6 +263,32 @@ export class Life {
     });
   }
 
+  async switches(home: string): Promise<Map<string, boolean>> {
+    return new Map((await this.db.sql<{ object: string; is_on: boolean }>('select object, is_on from object_state where home_id = $1', [home])).map((r) => [r.object, r.is_on]));
+  }
+  async flip(home: string, object: string, on: boolean) {
+    await this.db.sql('insert into object_state (home_id, object, is_on) values ($1, $2, $3) on conflict (home_id, object) do update set is_on = excluded.is_on', [home, object, on]);
+  }
+  /** The pet, with its needs brought up to the present. */
+  async pet(home: string, sql: Sql = this.db.sql): Promise<PetCard | null> {
+    const [p] = await sql<{ kind: PetCard['kind']; coat: string; name: string; settled_at: Date; rules: PetCard['rules']; tricks: string[] } & PetNeeds>('select * from pets where home_id = $1', [home]);
+    if (!p) return null;
+    return { kind: p.kind, coat: p.coat, name: p.name, needs: petThrough(p, Math.max(0, this.now() - p.settled_at.getTime()) / H), rules: p.rules, tricks: p.tricks };
+  }
+  async adopt(home: string, p: Pick<PetCard, 'kind' | 'coat' | 'name'>) {
+    const n = PET_START;
+    const got = await this.db.sql('insert into pets (home_id, kind, coat, name, food, play, clean, trust, settled_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9) on conflict do nothing returning home_id', [home, p.kind, p.coat, p.name, n.food, n.play, n.clean, n.trust, new Date(this.now())]);
+    if (!got.length) refuse('one_pet');
+  }
+  tendPet(home: string, d: Partial<PetNeeds>, more: { rules?: PetCard['rules']; tricks?: string[] } = {}): Promise<PetCard | null> {
+    return this.change(home, async (sql) => {
+      const p = await this.pet(home, sql);
+      if (!p) return null;
+      const n = changePet(p.needs, d), next = { ...p, needs: n, rules: more.rules ?? p.rules, tricks: more.tricks ?? p.tricks };
+      await sql('update pets set food=$2, play=$3, clean=$4, trust=$5, settled_at=$6, rules=$7, tricks=$8 where home_id=$1', [home, n.food, n.play, n.clean, n.trust, new Date(this.now()), JSON.stringify(next.rules), JSON.stringify(next.tricks)]);
+      return next;
+    });
+  }
   async place(home: string, kind: 'gift' | 'meal', id: string, place: string | null) {
     await this.db.sql(`update ${kind === 'gift' ? 'gifts' : 'meals'} set place = $3, state = case when state in ('carried', 'placed') then $4 else state end where id = $1 and home_id = $2`, [id, home, place, place ? 'placed' : 'carried']);
   }

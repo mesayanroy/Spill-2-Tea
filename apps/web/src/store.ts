@@ -1,4 +1,4 @@
-import type { Asked, ChatLine, Doorstep, JobId, LifeView, TaskView, Unwrapped, WorkResult } from '@s2t/shared';
+import type { Asked, ChatLine, Doorstep, JobId, LifeView, PetCard, TaskView, Unwrapped, WorkResult } from '@s2t/shared';
 import { create } from 'zustand';
 import { autoQuality, chosenQuality, type Quality } from './quality';
 
@@ -6,13 +6,15 @@ export type Phase = 'checking' | 'sign_in' | 'link_sent' | 'start' | 'asking' | 
 export type Partner = { name: string; avatar: string; online: boolean };
 export type Tod = 'dawn' | 'day' | 'golden' | 'night';
 
-export type Panel = 'shop' | 'wrap' | 'bag' | 'work' | 'result' | 'unwrapped' | 'rate' | 'menu' | null;
+export type Panel = 'shop' | 'wrap' | 'bag' | 'work' | 'result' | 'unwrapped' | 'rate' | 'menu' | 'adopt' | 'pet' | null;
 type State = {
   phase: Phase; error: string | null; reconnecting: boolean;
   memberId: string | null; name: string; avatar: string;
   partner: Partner | null; chat: ChatLine[]; chatOpen: boolean; unread: number;
   voice: 'off' | 'connecting' | 'on' | 'muted' | 'denied' | 'unavailable';
   tod: Tod; quality: Quality; locked: boolean; help: boolean; ready: boolean;
+  /** The pet, once there is one, and whether the line for commands is open. */
+  pet: PetCard | null; commanding: boolean;
   life: LifeView | null; door: Doorstep; panel: Panel; note: { text: string; id: number } | null;
   asked: Asked | null; waiting: { id: string; action: string; until: number } | null;
   /** What the two are doing together now, for the screen. */
@@ -23,7 +25,7 @@ type State = {
 export const useStore = create<State>(() => ({
   phase: 'checking', error: null, reconnecting: false, memberId: null, name: '', avatar: '',
   partner: null, chat: [], chatOpen: false, unread: 0, voice: 'off', tod: 'golden', quality: chosenQuality() ?? autoQuality() ?? 'medium', locked: false, help: true, ready: false,
-  life: null, door: { code: null, asking: null }, panel: null, note: null, asked: null, waiting: null, moment: null, seated: false, busy: '', cooking: null, work: null, result: null, unwrapped: null, rate: null,
+  pet: null, commanding: false, life: null, door: { code: null, asking: null }, panel: null, note: null, asked: null, waiting: null, moment: null, seated: false, busy: '', cooking: null, work: null, result: null, unwrapped: null, rate: null,
 }));
 export const set = useStore.setState;
 export const get = useStore.getState;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ROOM_IDS, crossesWall, isCode, moveAllowed, normaliseCode, walkRoute } from '../src';
+import { ROOM_IDS, crossesWall, isCode, moveAllowed, normaliseCode, sameFlight, walkRoute } from '../src';
 
 describe('move check', () => {
   it('lets a player walk every route at full speed', () => {
@@ -7,6 +7,7 @@ describe('move check', () => {
       const r = walkRoute('entry', id);
       for (let i = 1; i < r.length; i++) {
         const [a, b] = [r[i - 1]!, r[i]!];
+        if (sameFlight(a, b)) continue; // the change of level, tested with the stairs
         const n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 0.17));
         for (let k = 0; k < n; k++) {
           const at = (f: number) => ({ x: a.x + (b.x - a.x) * f, z: a.z + (b.z - a.z) * f });

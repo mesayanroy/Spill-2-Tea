@@ -1,5 +1,5 @@
 import {
-  HOUSE_SIZE, OPEN_ROOMS, ROOMS, SKYLIGHTS, WALLS, WINDOWS, DOOR_HEIGHT, ceilingHeight, roomAt,
+  FLIGHTS, HOUSE_SIZE, LOWER, OPEN_ROOMS, ROOMS, SKYLIGHTS, WALLS, WINDOWS, DOOR_HEIGHT, ceilingHeight, roomAt,
   type Axis, type RectT, type RoomId, type WallSegment, type WindowDef,
 } from '@s2t/shared';
 import * as THREE from 'three';
@@ -119,7 +119,7 @@ export type HouseGeometry = {
 const roomHeight = (r: Side): number => (r === 'OUT' ? OUTER_HEIGHT : ceilingHeight(r));
 
 /** Rectangle minus holes, as horizontal quads. */
-function slab(m: Mesh, r: RectT, y: number, up: boolean, holes: readonly RectT[]): void {
+export function slab(m: Mesh, r: RectT, y: number, up: boolean, holes: readonly RectT[]): void {
   const inside = holes.filter((h) => h[0] < r[2] && h[2] > r[0] && h[1] < r[3] && h[3] > r[1]);
   const xs = [...new Set([r[0], r[2], ...inside.flatMap((h) => [h[0], h[2]])])].sort((a, b) => a - b);
   const zs = [...new Set([r[1], r[3], ...inside.flatMap((h) => [h[1], h[3]])])].sort((a, b) => a - b);
@@ -134,6 +134,10 @@ function slab(m: Mesh, r: RectT, y: number, up: boolean, holes: readonly RectT[]
   }
 }
 
+/** The lower level lies under the ground and has no outside. */
+const below = (w: WallSegment) => [w.neg, w.pos].some((r) => r !== 'OUT' && LOWER.has(r));
+export const HOLES = FLIGHTS.map((f) => f.house), WELLS = FLIGHTS.map((f) => f.gym);
+
 export function buildHouse(): HouseGeometry {
   const walls = new Map<Side, Mesh>(), base = new Map<Side, Mesh>();
   const get = (map: Map<Side, Mesh>, k: Side) => { let m = map.get(k); if (!m) map.set(k, (m = new Mesh())); return m; };
@@ -142,6 +146,7 @@ export function buildHouse(): HouseGeometry {
     if (w.kind === 'railing') continue;
     for (const s of [-1, 1] as const) {
       const me = side(s === 1 ? w.pos : w.neg);
+      if (me === 'OUT' && below(w)) continue;
       const top = roomHeight(me);
       const ends = ([[w.from, -1], [w.to, 1]] as const).map(([u, d]) => {
         const front = roomSide(w.axis, u + d * 0.01, w.at + s * 0.01);
@@ -172,12 +177,13 @@ export function buildHouse(): HouseGeometry {
   const roof = new Mesh();
   for (const id of Object.keys(ROOMS) as RoomId[]) {
     const floor = new Mesh();
-    for (const r of ROOMS[id]) slab(floor, r, 0, true, []);
+    for (const r of ROOMS[id]) slab(floor, r, 0, true, HOLES);
     if (OPEN_ROOMS.has(id)) { decks[id] = floor.build(); continue; }
     const h = ceilingHeight(id), ceiling = new Mesh(), lights = SKYLIGHTS[id] ?? [];
     const top = Math.max(h + 0.3, OUTER_HEIGHT);
     for (const r of ROOMS[id]) {
-      slab(ceiling, r, h, false, lights);
+      slab(ceiling, r, h, false, LOWER.has(id) ? WELLS : lights);
+      if (LOWER.has(id)) continue;
       slab(roof, r, top, true, lights);
       if (top > OUTER_HEIGHT) { // the taller rooms stand up above the roof
         const v = [[r[0], r[3]], [r[2], r[3]], [r[2], r[1]], [r[0], r[1]]] as const;
@@ -200,7 +206,7 @@ export function buildHouse(): HouseGeometry {
     rooms[id] = { walls: get(walls, id).build(), base: get(base, id).build(), floor: floor.build(), ceiling: ceiling.build() };
   }
   // Coping along the top of the outer walls.
-  for (const w of WALLS) if (w.kind === 'outer') {
+  for (const w of WALLS) if (w.kind === 'outer' && !below(w)) {
     const t = w.thickness / 2 + 0.03;
     const p = at(w.axis, w.from - t, 0, w.at - t), q = at(w.axis, w.to + t, 0, w.at + t);
     roof.box(p[0]!, OUTER_HEIGHT - 0.02, p[2]!, q[0]!, OUTER_HEIGHT + 0.07, q[2]!);

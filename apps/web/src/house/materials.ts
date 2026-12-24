@@ -128,6 +128,10 @@ function weave(): THREE.Texture {
 export const fabric = (hex: string): THREE.MeshStandardMaterial => once(`fabric ${hex}`, () => new THREE.MeshStandardMaterial({ color: hex, map: weave(), bumpMap: weave(), bumpScale: 0.6, roughness: 1 }));
 export const paint = (hex: string, roughness = 0.5, metalness = 0): THREE.MeshStandardMaterial => once(`paint ${hex} ${roughness} ${metalness}`, () => new THREE.MeshStandardMaterial({ color: hex, roughness, metalness }));
 export const glow = (hex: string, power = 1): THREE.MeshStandardMaterial => once(`glow ${hex} ${power}`, () => new THREE.MeshStandardMaterial({ color: hex, emissive: hex, emissiveIntensity: power, roughness: 0.4 }));
+/** A material of one object's own, so that switching it leaves its neighbours alone. See Switched.tsx. */
+export const lit = (id: string, hex = '#ffdca8'): THREE.MeshStandardMaterial => once(`lit ${id}`, () => new THREE.MeshStandardMaterial({ color: hex, emissive: hex, emissiveIntensity: 0, roughness: 0.4 }));
+/** The glass globes of one room, so that its switch works. */
+export const lampGlass = (id: string): THREE.MeshStandardMaterial => once(`lit ${id}`, () => new THREE.MeshStandardMaterial({ color: '#fff4de', emissive: '#ffcf8f', emissiveIntensity: 2.2, roughness: 0.6 }));
 export const stoneTop = (): THREE.MeshStandardMaterial => once('stone top', () => pbr('marble_01', 1.4, { color: '#efe8dc', roughness: 0.45 }));
 
 export const M = {
@@ -141,6 +145,8 @@ export const M = {
   get iron() { return once('iron', () => new THREE.MeshStandardMaterial({ color: '#2b2d31', metalness: 0.7, roughness: 0.5 })); },
   get glass() { return once('glass', () => new THREE.MeshStandardMaterial({ color: '#dfeceb', roughness: 0.04, metalness: 0, transparent: true, opacity: 0.13, depthWrite: false })); },
   get frosted() { return once('frosted', () => new THREE.MeshStandardMaterial({ color: '#eef3f1', roughness: 0.85, transparent: true, opacity: 0.88, emissive: '#dfe9e8', emissiveIntensity: 0.25 })); },
+  get mirror() { return once('mirror', () => new THREE.MeshStandardMaterial({ color: '#dfe5e4', metalness: 1, roughness: 0.06 })); },
+  get tile() { return once('tile', () => new THREE.MeshStandardMaterial({ color: '#f3efe6', roughness: 0.16 })); },
   get linen() { return once('linen', () => new THREE.MeshStandardMaterial({ color: '#eadcc6', roughness: 1, side: THREE.DoubleSide })); },
   get grass() { return once('grass', () => pbr('leafy_grass', 3, { color: new THREE.Color('#a9c98a').multiplyScalar(1.1) })); },
   get lamp() { return once('lamp', () => new THREE.MeshStandardMaterial({ color: '#fff4de', emissive: '#ffcf8f', emissiveIntensity: 2.2, roughness: 0.6 })); },

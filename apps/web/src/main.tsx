@@ -8,7 +8,7 @@ import { App } from './App';
 import { useStore } from './store';
 import { live, renderInfo } from './world';
 
-const Shot = lazy(() => import('./dev/Shot')), PoseLab = lazy(() => import('./dev/PoseLab'));
+const Shot = lazy(() => import('./dev/Shot')), PoseLab = lazy(() => import('./dev/PoseLab')), PetLab = lazy(async () => ({ default: (await import('./dev/PetLab')).PetLab }));
 
 // Test hooks: they only read state and walk your own player.
 if (new URLSearchParams(location.search).has('debug')) {
@@ -23,5 +23,5 @@ if (new URLSearchParams(location.search).has('debug')) {
 }
 
 createRoot(document.getElementById('root')!).render(
-  <Suspense fallback={null}>{location.pathname.startsWith('/dev/shot') ? <Shot /> : location.pathname.startsWith('/dev/pose') ? <PoseLab /> : <App />}</Suspense>,
+  <Suspense fallback={null}>{location.pathname.startsWith('/dev/shot') ? <Shot /> : location.pathname.startsWith('/dev/pose') ? <PoseLab /> : location.pathname.startsWith('/dev/pet') ? <PetLab /> : <App />}</Suspense>,
 );

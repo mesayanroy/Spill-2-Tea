@@ -47,6 +47,14 @@ Licence text: `docs/licences/LICENSE-ROCKETBOX.md`. Adults only.
 | skies/belfast_sunset_puresky.hdr | Belfast Sunset (Pure Sky) | Greg Zaal, Dimitrios Savva, Jarod Guest | CC0 1.0 | https://polyhaven.com/a/belfast_sunset_puresky |
 | skies/dikhololo_night.hdr | Dikhololo Night | Greg Zaal | CC0 1.0 | https://polyhaven.com/a/dikhololo_night |
 
+## Pet
+
+| File | Name | Author | Licence | URL |
+| --- | --- | --- | --- | --- |
+| pets/shiba.glb | Shiba Inu | Quaternius | CC0 1.0 | https://poly.pizza/m/y4wdQpg767 |
+
+The skeleton, walk, run and eating clips are used as they are. The body is rounded, given fur and, for the cat, reshaped in code.
+
 ## Fonts
 
 | Font | Author | Licence | URL |
@@ -56,4 +64,4 @@ Licence text: `docs/licences/LICENSE-ROCKETBOX.md`. Adults only.
 
 ## Made in code
 
-Terrazzo and lime-wash textures, walls, doors, windows, curtains, railings, lamps, all furniture, dishes, gifts, tools, blankets and the icon.
+Terrazzo and lime-wash textures, walls, doors, windows, curtains, railings, lamps, all furniture, dishes, gifts, tools, gym machines, mirrors, stairs, blankets and the icon.

@@ -1,4 +1,4 @@
-import { lerpAngle, type RolePose, type Vec3 } from '@s2t/shared';
+import { floorY, lerpAngle, type RolePose, type Vec3 } from '@s2t/shared';
 import { AvatarAnimator, clipInfo, clipSkeletonFor, clipSetUrl, loadAvatar, loadClipSet, type Avatar, type ClipSet } from 'rocketbox-threejs';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -21,6 +21,8 @@ export type Drive = {
   pose?: RolePose | null; w?: number; side?: 0 | 1;
   /** Slow dancing: side to side step in metres, seconds per step, and the time. */
   step?: { side: number; every: number; t: number } | null;
+  /** Standing on something, like a treadmill: metres above the floor. */
+  lift?: number;
   /** How much of the gaze still moves the head. */
   gaze?: number;
 };
@@ -110,11 +112,12 @@ export class Body {
     this.choose(dt, d, rest);
     this.anim.update(dt);
 
-    this.root.position.set(d.x, 0, d.z);
+    this.root.position.set(d.x, rest ? 0 : floorY(d.x, d.z) + (d.lift ?? 0), d.z);
     this.root.quaternion.setFromAxisAngle(UP, d.yaw);
-    if (s > 0 && this.lastRest) this.settle(this.lastRest, s);
+    if (s > 0 && this.lastRest) this.settle(this.lastRest, s, d.pose?.push);
     this.root.updateMatrixWorld(true);
     if (d.step && w > 0) this.sway(d.step, w);
+    if (d.pose?.crouch) this.crouch(d.pose.crouch * w);
 
     const space = this.root.quaternion, breath = Math.sin(this.clock * 1.55 + (d.side ?? 0) * Math.PI);
     if (d.pose && w > 0) {
@@ -163,7 +166,7 @@ export class Body {
   private heading = 0;
 
   /** Puts the hips on the cushion and, when sitting, the feet on the floor. */
-  private settle(r: Rest, s: number) {
+  private settle(r: Rest, s: number, push?: number) {
     const q = new THREE.Quaternion().setFromAxisAngle(UP, r.yaw), roll = r.roll ?? 0;
     if (r.kind === 'lie') q.multiply(new THREE.Quaternion().setFromAxisAngle(Z, -THREE.MathUtils.degToRad(roll))).multiply(new THREE.Quaternion().setFromAxisAngle(X, -Math.PI / 2));
     this.root.quaternion.slerp(q, s);
@@ -176,6 +179,7 @@ export class Body {
     const ahead = new THREE.Vector3(Math.sin(r.yaw), 0, Math.cos(r.yaw)), left = new THREE.Vector3(ahead.z, 0, -ahead.x);
     for (const side of ['L', 'R'] as const) {
       const hip = this.rig.at(`Bip01 ${side} Thigh`), foot = hip.clone().addScaledVector(ahead, 0.44).addScaledVector(left, side === 'L' ? 0.02 : -0.02).setY(this.rig.ankle);
+      if (push !== undefined) foot.addScaledVector(ahead, 0.02 + 0.3 * push).setY(0.42);
       this.rig.reach(`Bip01 ${side} Thigh`, `Bip01 ${side} Calf`, `Bip01 ${side} Foot`, this.rig.at(`Bip01 ${side} Foot`).lerp(foot, s), ahead.clone().setY(0.35), true);
       this.flatFoot(side, s);
     }
@@ -185,6 +189,13 @@ export class Body {
     const name = `Bip01 ${side} Foot`, heading = new THREE.Euler().setFromQuaternion(this.root.quaternion, 'YXZ').y;
     const away = new THREE.Quaternion().setFromAxisAngle(UP, heading).multiply(this.rig.frame(name).invert());
     this.rig.spin(this.rig.bone(name), new THREE.Quaternion().slerp(away, w));
+  }
+  /** Hips down and back a little, feet where they were. */
+  private crouch(by: number) {
+    const ahead = Z.clone().applyQuaternion(this.root.quaternion), feet = (['L', 'R'] as const).map((s) => [s, this.rig.at(`Bip01 ${s} Foot`)] as const);
+    this.root.position.addScaledVector(UP, -by).addScaledVector(ahead, by * -0.3);
+    this.root.updateMatrixWorld(true);
+    for (const [s, to] of feet) { this.rig.reach(`Bip01 ${s} Thigh`, `Bip01 ${s} Calf`, `Bip01 ${s} Foot`, to, ahead, true); this.flatFoot(s, 1); }
   }
   /** Step left, close, step right, close: hips above the feet, one foot in the air at a time. */
   private sway(p: { side: number; every: number; t: number }, w: number) {

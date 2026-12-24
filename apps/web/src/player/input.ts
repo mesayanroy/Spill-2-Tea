@@ -41,6 +41,7 @@ export function bindInput(canvas: HTMLElement, onMute: () => void): () => void {
     if (s.panel) return;
     keys.add(e.code);
     if (e.code === 'KeyT') { e.preventDefault(); keys.clear(); document.exitPointerLock(); set({ chatOpen: true, unread: 0 }); }
+    if (e.code === 'KeyC' && s.pet) { e.preventDefault(); keys.clear(); set({ commanding: true }); }
     if (e.code === 'KeyV') onMute();
     if (e.code === 'KeyH') set({ help: !s.help });
     if (e.code === 'KeyB') { document.exitPointerLock(); keys.clear(); set({ panel: 'bag' }); }

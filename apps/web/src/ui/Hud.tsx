@@ -1,11 +1,13 @@
-import { LEVELS, ROOM_INFO, type RoomId } from '@s2t/shared';
+import { LEVELS, ROOM_INFO, doing, stairShade, type RoomId } from '@s2t/shared';
 import { useEffect, useReducer, useRef, useState, type FormEvent } from 'react';
 import { askLabel, say, unsay, wish } from '../net/session';
 import { look, withPartner } from '../player/focus';
 import { choose, closeWheel, wheel } from '../player/input';
+import { beat } from '../avatar/actors';
 import { taken } from '../avatar/moment';
 import { live, serverNow } from '../world';
 import { Cooking } from './Cooking';
+import { Command } from '../pet/Command';
 import { Panels } from './Panels';
 import { toggleMute } from '../net/voice';
 import { set, useStore } from '../store';
@@ -23,10 +25,14 @@ export function Hud() {
     <div className="hud">
       {!s.ready && <div className="veil"><p>Opening the door…</p></div>}
       <Curtain />
+      <Mist />
+      <Shade />
+      <Reps />
       <div className="dot" />
       <Looking />
       <Life />
       <Asking />
+      <Command />
       <Cooking />
       <Note />
       <Ring />
@@ -54,7 +60,7 @@ export function Hud() {
         <dl className="help">
           <dt>W A S D</dt><dd>walk</dd><dt>Mouse</dt><dd>look</dd><dt>Shift</dt><dd>hurry</dd>
           <dt>E</dt><dd>use, hold for more</dd><dt>Q</dt><dd>your partner</dd><dt>X</dt><dd>stop, always</dd>
-          <dt>B</dt><dd>your things</dd><dt>T</dt><dd>chat</dd><dt>V</dt><dd>mute</dd><dt>H</dt><dd>hide this card</dd>
+          <dt>B</dt><dd>your things</dd><dt>T</dt><dd>chat</dd>{s.pet && <><dt>C</dt><dd>tell {s.pet.name}</dd></>}<dt>V</dt><dd>mute</dd><dt>H</dt><dd>hide this card</dd>
         </dl>
       )}
       <Chat />
@@ -82,10 +88,45 @@ function Curtain() {
   return <div ref={ref} className={night ? 'curtain night' : 'curtain'} aria-hidden>{night && <p>Good morning</p>}</div>;
 }
 
+/** The beat of a set at the gym. Space on the count makes it a clean one. */
+function Reps() {
+  const { moment, busy } = useStore(), what = moment ?? busy ?? '', rep = doing(what)?.rep, spot = live.seat.me.endsWith('/spot');
+  const ref = useRef<HTMLDivElement>(null), [n, setN] = useState({ done: 0, clean: 0 });
+  useEffect(() => {
+    if (!rep) return;
+    const s = { done: 0, clean: 0, last: -1, hit: false };
+    const press = (e: KeyboardEvent) => { if (e.code === 'Space' && !e.repeat && beat(rep) > 0.72) s.hit = true; };
+    let id = 0;
+    const go = () => {
+      const k = beat(rep), turn = Math.floor(serverNow() / 1000 / rep);
+      if (ref.current) ref.current.style.setProperty('--k', String(k));
+      if (turn !== s.last) { if (s.last >= 0) { s.done++; if (s.hit) s.clean++; setN({ done: s.done, clean: s.clean }); } s.last = turn; s.hit = false; }
+      id = requestAnimationFrame(go);
+    };
+    addEventListener('keydown', press); go();
+    return () => { removeEventListener('keydown', press); cancelAnimationFrame(id); setN({ done: 0, clean: 0 }); };
+  }, [rep]);
+  if (!rep) return null;
+  return <div className="reps" ref={ref}><i /><p><b>{n.done}</b> {spot ? 'count for them' : <><kbd>Space</kbd> at the top</>}</p>{n.clean > 0 && <small>{n.clean} clean</small>}</div>;
+}
+
+/** It gets dark halfway down the stairs, where one level becomes the other. */
+function Shade() {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => { let id = 0; const go = () => { if (ref.current) ref.current.style.opacity = String(stairShade(live.me.x, live.me.z)); id = requestAnimationFrame(go); }; go(); return () => { cancelAnimationFrame(id); }; }, []);
+  return <div ref={ref} className="curtain shade" aria-hidden />;
+}
+
+/** Warm mist at the edges of the view while in the shower or the bath. */
+function Mist() {
+  const { moment, busy } = useStore(), veil = doing(moment ?? busy ?? '')?.veil;
+  return <div className={`mist ${veil ?? ''}`} aria-hidden />;
+}
+
 /** What E and Q would do right now. */
 function Looking() {
   const [text, setText] = useState<{ name: string; main: string; more: boolean; q: string } | null>(null);
-  const { moment, seated, busy, panel } = useStore();
+  const { moment, seated, busy, panel, commanding } = useStore();
   useEffect(() => {
     const t = setInterval(() => {
       const f = look(), p = withPartner();
@@ -93,7 +134,7 @@ function Looking() {
     }, 120);
     return () => { clearInterval(t); };
   }, []);
-  if (panel) return null;
+  if (panel || commanding) return null;
   if (moment || busy) return <p className="looking"><kbd>X</kbd> {moment ? 'let go' : 'stop'}</p>;
   return (
     <div className="looking" data-testid="looking">

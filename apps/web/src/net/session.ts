@@ -1,11 +1,11 @@
-import { CODE_REPLACED, INTERP_DELAY_MS, InterpBuffer, PAIRS, TICKS_PER_SEC, itemById, type Asked, type ChatLine, type CookView, type Doorstep, type LifeView, type MoveMsg, type PairId, type PairView, type PlayerView, type Pose, type Reaction, type ThingView, type Unwrapped, type WishName, type WishOf, type WorkResult } from '@s2t/shared';
+import { CODE_REPLACED, INTERP_DELAY_MS, InterpBuffer, LEVELS_OF_TRUST, PAIRS, TICKS_PER_SEC, itemById, type Asked, type ChatLine, type CookView, type Doorstep, type LifeView, type MoveMsg, type PairId, type PairView, type PetCard, type PetSays, type PetView, type PlayerView, type Pose, type Reaction, type ThingView, type Unwrapped, type WishName, type WishOf, type WorkResult } from '@s2t/shared';
 import { Client, type Room } from '@colyseus/sdk';
 import { get, set, tell } from '../store';
 import { live, serverNow } from '../world';
 import { SERVER, api, forget, signOut, token } from './account';
 import { startVoice, stopVoice } from './voice';
 
-type HomeStateView = { players: Map<string, PlayerView>; things: Map<string, ThingView>; pair?: PairView; cook?: CookView };
+type HomeStateView = { players: Map<string, PlayerView>; things: Map<string, ThingView>; on: Map<string, boolean>; pair?: PairView; cook?: CookView; pet?: PetView & { bx: number; bz: number } };
 type Room_ = Room<unknown, HomeStateView>;
 
 let room: Room_ | null = null;
@@ -101,6 +101,7 @@ const SORRY: Record<string, string> = {
   taken: 'Someone is already there.', partner_away: 'Your partner is not here right now.', busy: 'One thing at a time.', partner_busy: 'They are in the middle of something.',
   too_far: 'Come a little closer first.', hands_full: 'Hands are full. Put it down first.', nothing_to_eat: 'There is nothing on the table yet. Cook something first.', nothing_to_wash: 'Everything is clean.',
   no_room: 'There is no room left on it.', enough_work_today: 'Three sessions are enough for today.', not_enough_coins: 'You do not have enough coins for that yet.', go_to_shop: 'The shop is in the inventory room.',
+  no_pet: 'There is no pet here yet.', one_pet: 'You already have a pet.', enough_rules: 'Five standing rules are enough. Let one go first.',
   no_partner_yet: 'Wait until your partner has moved in.', mood_is_fine: 'They are doing all right. A hug is always welcome.', not_for_you: 'That one is not for you.',
 };
 /** Everything the server says that is not part of the shared picture of the house. */
@@ -110,6 +111,14 @@ function hear(r: Room_) {
     set({ life });
     if (was && life.level > was.level) tell('Your home has reached a new level.');
   });
+  r.onMessage<PetCard | null>('pet', (pet) => {
+    const was = get().pet;
+    set({ pet });
+    if (pet && !was && get().ready) tell(`Welcome home, ${pet.name}.`);
+    const next = pet && was ? LEVELS_OF_TRUST.find((l) => l.trust > was.needs.trust && l.trust <= pet.needs.trust) : null;
+    if (next) tell(`${pet!.name} trusts you more. Try "${next.examples[0]}".`);
+  });
+  r.onMessage<PetSays>('pet_says', ({ say }) => { if (say) tell(say); });
   r.onMessage<Doorstep>('door', (door) => set({ door }));
   r.onMessage<Asked>('asked', (asked) => set({ asked }));
   r.onMessage<{ id: string; action: string; until: number }>('ask_sent', (waiting) => set({ waiting }));
@@ -134,6 +143,8 @@ function mirror(state: HomeStateView, me: string) {
   const p = state.pair, c = state.cook, s = get();
   live.pair = p?.id ? { id: p.id, action: p.action, a: p.a, b: p.b, object: p.object, x: p.x, z: p.z, yaw: p.yaw, askedAt: p.askedAt, startAt: p.startAt, stopAt: p.stopAt || (letGo.id === p.id ? letGo.at : 0) } : null;
   live.cook = c?.recipe ? { recipe: c.recipe, step: c.step, stepAt: c.stepAt, chop: c.chop, stir: c.stir } : null;
+  state.on.forEach((on, id) => { live.on.set(id, on); });
+  if (state.pet?.kind) { const { x, z, yaw, speed, act, ball, bx, bz } = state.pet; Object.assign(live.pet, { x, z, yaw, speed, act, ball, bx, bz }); }
   live.things.clear();
   state.things.forEach((t, id) => { live.things.set(id, { kind: t.kind, place: t.place, by: t.by, to: t.to, dirty: t.dirty }); });
   live.thingsVersion = [...live.things].map(([id, t]) => `${id}${t.place}${t.dirty}`).join() + live.carry.me + live.carry.partner;
@@ -151,7 +162,7 @@ export const stopAll = (): void => {
   room?.send('stop');
 };
 export const ask = (action: PairId, object?: string): void => { wish('ask', { action, object }); };
-export const askLabel = (action: string): string => PAIRS[action as PairId].label;
+export const askLabel = (action: string): string => (action === 'adopt' ? 'Bring a pet home' : PAIRS[action as PairId].label);
 export { serverNow };
 
 export const partnerPose = (now: number): Pose | null => buffer.at(now) ?? still;

@@ -1,4 +1,4 @@
-import { HURRY_SPEED, WALK_SPEED, lerpAngle, spotOf, walkFactor } from '@s2t/shared';
+import { HURRY_SPEED, WALK_SPEED, changeLevel, floorY, lerpAngle, sameFlight, spotOf, walkFactor } from '@s2t/shared';
 import { useFrame, useThree } from '@react-three/fiber';
 import { CapsuleCollider, CuboidCollider, RigidBody, useRapier, type RapierCollider } from '@react-three/rapier';
 import { useEffect, useMemo, useRef } from 'react';
@@ -68,7 +68,7 @@ export function Player() {
       if (live.seat.me && !live.busy.me && !live.pair && (a.x || a.z) && performance.now() - s.stood > 600) { s.stood = performance.now(); wish('stand', { x: d.x, z: d.z }); }
       live.route = [];
       sendMove(performance.now());
-      camera.position.set(me.x, (s.eye += ((body?.eyeHeight ?? 1.6) - s.eye) * k(8)), me.z);
+      camera.position.set(me.x, (d.lift ?? 0) + (s.eye += ((body?.eyeHeight ?? 1.6) - s.eye) * k(8)), me.z);
       camera.rotation.set(me.pitch, me.look + Math.PI, 0, 'YXZ');
       const behind = spotOf(live.seat.me)?.anchor.pose === 'stand' ? 0.2 : 0; // at a counter my own collar stays out of my eyes
       body?.update(dt, { ...d, x: d.x - Math.sin(d.yaw) * behind, z: d.z - Math.cos(d.yaw) * behind, talk: talkOf('me') });
@@ -86,6 +86,7 @@ export function Player() {
     if (goal) { // test autopilot: look at the next waypoint and walk
       const [gx, gz] = [goal.x - me.x, goal.z - me.z];
       if (Math.hypot(gx, gz) < 0.18) live.route.shift();
+      else if (Math.hypot(gx, gz) > 20 && sameFlight(me, goal)) { me.x = goal.x; me.z = goal.z; live.route.shift(); }
       else { me.look = lerpAngle(me.look, Math.atan2(gx, gz), k(14)); a.z = Math.cos(wrap(Math.atan2(gx, gz) - me.look)) > 0.9 ? 1 : 0; a.x = 0; a.hurry = true; }
     }
 
@@ -107,6 +108,10 @@ export function Player() {
         if (want > 0.01 && real < want * 0.6) { s.vx = m.x / dt; s.vz = m.z / dt; }
       }
     }
+
+    const level = changeLevel(me); // halfway down the stairs
+    if (level) { me.x = level.x; me.z = level.z; if (live.route[0] && Math.hypot(live.route[0].x - me.x, live.route[0].z - me.z) < 0.5) live.route.shift(); }
+    me.y = floorY(me.x, me.z);
 
     // The body faces where it walks. Going backwards it faces forwards and steps back.
     const ground = Math.hypot(s.vx, s.vz);
@@ -130,7 +135,7 @@ export function Player() {
     s.bob += ground * dt * 5.2;
     const eye = body?.eyeHeight ?? 1.6;
     s.eye += (eye - s.eye) * k(8);
-    camera.position.set(me.x, s.eye + Math.sin(s.bob) * 0.012 * Math.min(1, ground), me.z);
+    camera.position.set(me.x, me.y + s.eye + Math.sin(s.bob) * 0.012 * Math.min(1, ground), me.z);
     camera.rotation.set(me.pitch, me.look + Math.PI, 0, 'YXZ');
     if (body) {
       // Stand the body a little behind the eyes, so looking down shows chest, hands and feet and not the inside of the neck.

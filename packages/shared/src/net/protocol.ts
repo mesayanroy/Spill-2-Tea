@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { PetCard } from '../pet/pet';
 
 export const ROOM_NAME = 'home';
 export const TICKS_PER_SEC = 15;
@@ -55,6 +56,13 @@ const id = z.string().min(1).max(64);
 /** Everything a player can want. Intentions only: no message carries an amount of anything. */
 export const Wish = {
   use: z.object({ object: id, verb: id }),
+  /** Flips a lamp, the television, the washing machine. */
+  power: z.object({ object: id, on: z.boolean() }),
+  /** A line for the pet, like "go kitchen then sit". */
+  pet_say: z.object({ text: z.string().trim().min(1).max(120) }),
+  pet_stroke: z.object({}),
+  pet_forget: z.object({ rule: id }),
+  adopt: z.object({ kind: z.enum(['dog', 'cat']), coat: id, name: z.string().trim().min(1).max(16) }),
   stand: z.object({ x: coord, z: coord }),
   ask: z.object({ action: id, object: id.optional() }),
   answer: z.object({ id, yes: z.boolean() }),
@@ -72,6 +80,9 @@ export type WishName = keyof typeof Wish;
 export type WishOf<K extends WishName> = z.infer<(typeof Wish)[K]>;
 export const MOODS = { rough: 25, fine: 60, good: 85 } as const;
 
+/** What the pet answered to `text`. */
+export type PetSays = { text: string; say: string; by: string; ok: boolean };
+export type PetNews = PetCard | null;
 export type Doorstep = { code: string | null; asking: { id: string; name: string; avatar: string } | null };
 export type Asked = { id: string; action: string; text: string; until: number };
 export type WorkResult = { pay: number; quality: number; notes: { title: string; score: number; why: string }[] };

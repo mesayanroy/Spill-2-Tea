@@ -44,6 +44,7 @@ export const ROOM_INFO: Record<RoomId, RoomInfo> = {
   corridor_w: r('West corridor', '#eadfcd', 'wood_floor', 2),
   stairs_w: r('West stairs', '#e3d8c6', 'wood_floor', 2),
   stairs_e: r('East stairs', '#e3d8c6', 'wood_floor', 2),
+  gym: r('Gym', '#d5d3c8', 'laminate_floor_02', 2, '#b9b2a8'),
   exit_nook: r('Exit nook', '#eadfcd', 'marble_01', 2.4, '#f3e7d6'),
   store_room_1: r('Store room 1', '#dcd8d0', 'painted_plaster_wall', 2.5, '#d8d2c6'),
   store_room_2: r('Store room 2', '#dcd8d0', 'painted_plaster_wall', 2.5, '#d8d2c6'),

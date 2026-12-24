@@ -1,4 +1,5 @@
 import type { CareId } from '../life/economy';
+import { DOINGS, type DoingId, type SharedDoing } from './doings';
 import type { PairId } from './types';
 
 export type PairAction = {
@@ -7,7 +8,7 @@ export type PairAction = {
   ask: string;
   /** What it counts as. Nothing is earned before `minSec` has passed. */
   care: CareId | null;
-  where: 'stand' | 'sofa' | 'bed' | 'table' | 'stove' | 'tea';
+  where: 'stand' | 'sofa' | 'bed' | 'table' | 'stove' | 'tea' | 'spots';
   minSec: number;
   /** Ends by itself after this long. 0 means it goes on until someone stops. */
   maxSec: number;
@@ -20,7 +21,14 @@ export type PairAction = {
 const p = (id: PairId, label: string, ask: string, care: CareId | null, where: PairAction['where'], minSec: number, maxSec: number, more: Partial<PairAction> = {}): PairAction =>
   ({ id, label, ask, care, where, minSec, maxSec, ...more });
 
+/** Every doing with a version for two becomes a shared moment at the two places of its object. */
+const shared = Object.fromEntries((Object.keys(DOINGS) as DoingId[]).flatMap((id) => {
+  const d = DOINGS[id];
+  return 'together' in d ? [[id, p(id as SharedDoing, d.together.label, d.together.ask, d.together.care, 'spots', Math.min(8, d.seconds), d.seconds, { hidden: true })]] : [];
+})) as Record<SharedDoing, PairAction>;
+
 export const PAIRS: Record<PairId, PairAction> = {
+  ...shared,
   hug: p('hug', 'Hug', '{name} would like a hug', 'hug', 'stand', 2.5, 6),
   long_hug: p('long_hug', 'Long hug', '{name} would like to hold you for a while', 'hug', 'stand', 5, 0),
   comfort: p('comfort', 'Comfort', '{name} is here for you', 'comfort', 'stand', 4, 0, { needsLowMood: true }),

@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { DOORS, HOUSE_SIZE, ROOMS, ROOM_IDS, WALLS, neighbours, rectArea, roomAt, roomCentre, roomPath, solidSpans, walkRoute, type RoomId } from '../src';
+import { DOORS, FLIGHTS, HOUSE_SIZE, LOWER, ROOMS, ROOM_IDS, SLOPE, WALLS, changeLevel, floorY, moveAllowed, neighbours, rectArea, roomAt, roomCentre, roomPath, sameFlight, solidSpans, walkRoute } from '../src';
 
-const rects = ROOM_IDS.flatMap((id) => ROOMS[id].map((r) => ({ id, r })));
+const UP = ROOM_IDS.filter((r) => !LOWER.has(r));
+const rects = UP.flatMap((id) => ROOMS[id].map((r) => ({ id, r })));
 
 describe('floor plan', () => {
   it('fills the shell: 30 rooms, 946 m2', () => {
-    expect(ROOM_IDS).toHaveLength(30);
+    expect(UP).toHaveLength(30);
     expect(rects.reduce((s, { r }) => s + rectArea(r), 0)).toBeCloseTo(946, 6);
     expect(HOUSE_SIZE.x * HOUSE_SIZE.z).toBeCloseTo(946, 6);
   });
@@ -19,7 +20,27 @@ describe('floor plan', () => {
       }
   });
   it('reaches every room from the entry without going outside', () => {
-    for (const id of ROOM_IDS) expect(roomPath('entry', id), id).not.toBeNull();
+    for (const id of UP) expect(roomPath('entry', id), id).not.toBeNull();
+  });
+});
+
+describe('stairs', () => {
+  it('lead to the gym by the nearer flight, and back up', () => {
+    for (const [from, x] of [['corridor_w', 12.1], ['main_kitchen', 21.4]] as const) {
+      const way = walkRoute(from, 'gym'), at = way.findIndex((p) => p.room === 'gym');
+      expect(at).toBeGreaterThan(0); expect(Math.abs(way[at]!.x - x)).toBeLessThan(0.3);
+      expect(sameFlight(way[at - 1]!, way[at]!)).toBe(true);
+      expect(walkRoute('gym', from).at(-1)!.room).toBe(from);
+    }
+  });
+  it('change level at the same height above the steps, and never twice in a row', () => {
+    for (const f of FLIGHTS) for (let u = 0.05; u < 2.6; u += 0.05) {
+      const p = f.along === 'x' ? { x: f.house[0] + u, z: f.house[1] + 0.6 } : { x: f.house[0] + 0.6, z: f.house[1] + u }, to = changeLevel(p);
+      if (!to) continue;
+      expect(changeLevel(to)).toBeNull(); expect(moveAllowed(p, to, 0.1)).toBe(true);
+      expect(floorY(p.x, p.z) - floorY(to.x, to.z)).toBeCloseTo(-SLOPE * (f.along === 'x' ? 2.65 : 3.5));
+    }
+    expect(moveAllowed({ x: 20, z: 10 }, { x: 20, z: 56 }, 0.1)).toBe(false);
   });
 });
 
@@ -50,6 +71,6 @@ describe('walking', () => {
     for (const id of ROOM_IDS) { const [x, z] = roomCentre(id); expect(roomAt(x, z)).toBe(id); }
   });
   it('gives every room a neighbour', () => {
-    for (const id of ROOM_IDS as RoomId[]) expect(neighbours(id).length, id).toBeGreaterThan(0);
+    for (const id of UP) expect(neighbours(id).length, id).toBeGreaterThan(0);
   });
 });

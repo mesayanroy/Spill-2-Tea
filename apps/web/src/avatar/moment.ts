@@ -52,9 +52,9 @@ export function join(p: PairView, a: Body, b: Body, now: number, leader: Pose | 
   b.touch(pose.b, w, a, anchor);
 }
 
-export function restOf(seat: string): (Spot & { rest: Rest | null }) | null {
+export function restOf(seat: string): (Spot & { rest: Rest | null; lift: number }) | null {
   const s = spotOf(seat);
   if (!s) return null;
-  if (s.anchor.pose === 'stand') return { x: s.at[0], z: s.at[2], yaw: s.yaw, rest: null };
-  return { x: s.at[0] + Math.sin(s.yaw) * 0.5, z: s.at[2] + Math.cos(s.yaw) * 0.5, yaw: s.yaw, rest: { kind: s.anchor.pose, at: s.at, yaw: s.yaw } };
+  if (s.anchor.pose === 'stand') return { x: s.at[0], z: s.at[2], yaw: s.yaw, rest: null, lift: s.at[1] };
+  return { x: s.at[0] + Math.sin(s.yaw) * 0.5, z: s.at[2] + Math.cos(s.yaw) * 0.5, yaw: s.yaw, lift: 0, rest: { kind: s.anchor.pose, at: s.at, yaw: s.yaw } };
 }

@@ -185,3 +185,17 @@ describe('row level security, with a third account', () => {
     await expect(as(a, `update bond_state set bond = 100`)).rejects.toThrow('permission denied');
   });
 });
+
+describe('the pet at home', () => {
+  it('is one for both, remembers its tricks and rules, and is never worse than hungry after a long absence', async () => {
+    const { h } = await couple();
+    await life.adopt(h, { kind: 'cat', coat: 'ginger', name: 'Miso' });
+    await expect(life.adopt(h, { kind: 'dog', coat: 'honey', name: 'Rex' })).rejects.toThrow('one_pet');
+    await life.tendPet(h, { trust: 5 }, { tricks: ['come'], rules: [{ id: '1', text: 'every 8h eat' }] });
+    expect(await life.pet(h)).toMatchObject({ name: 'Miso', tricks: ['come'], rules: [{ text: 'every 8h eat' }], needs: { trust: 15 } });
+    clock += 60 * DAY;
+    const later = (await life.pet(h))!;
+    expect(later.needs.food).toBe(10); expect(later.needs.trust).toBe(15);
+    expect((await life.tendPet(h, { food: 45 }))!.needs.food).toBe(55);
+  });
+});

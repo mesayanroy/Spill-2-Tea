@@ -6,7 +6,8 @@ import { join, part, type Spot } from '../avatar/moment';
 import { useBody } from '../avatar/useBody';
 import { placeEye } from '../avatar/eye';
 import { Blanket } from '../house/Blanket';
-import { Kit, furnish } from '../house/models';
+import { Kit } from '../house/kit';
+import { furnish } from '../house/models';
 import { Sky } from '../house/Sky';
 import { fabric } from '../house/materials';
 

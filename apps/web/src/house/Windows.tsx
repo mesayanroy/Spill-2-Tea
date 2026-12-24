@@ -1,12 +1,12 @@
-import { SKYLIGHTS, WALL_OUT, WINDOWS, ceilingHeight, type RoomId } from '@s2t/shared';
+import { CURTAINS, SKYLIGHTS, WALL_OUT, WINDOWS, ceilingHeight, type RoomId } from '@s2t/shared';
 import { useFrame } from '@react-three/fiber';
 import { useMemo, useRef } from 'react';
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { live } from '../world';
 import { Mesh, OUTER_HEIGHT } from './geometry';
 import { M } from './materials';
 
+const OVER = 0.28;
 /** One pleated curtain panel from x = 0 to x = w, hanging from y = 0 down to -h. */
 function curtain(w: number, h: number): THREE.BufferGeometry {
   const g = new THREE.PlaneGeometry(w, h, 48, 10);
@@ -20,16 +20,29 @@ function curtain(w: number, h: number): THREE.BufferGeometry {
   return g;
 }
 
-function Cloth({ room, geometry }: { room: RoomId; geometry: THREE.BufferGeometry }) {
-  const ref = useRef<THREE.Mesh>(null);
-  useFrame(() => { if (ref.current) ref.current.visible = live.room === null || live.visible.has(room); });
-  return <mesh ref={ref} geometry={geometry} material={M.linen} castShadow receiveShadow />;
+/** Two panels that hang at the sides and meet in the middle when drawn. */
+function Drapes({ c }: { c: (typeof CURTAINS)[number] }) {
+  const group = useRef<THREE.Group>(null), k = useRef(live.on.get(c.id) ? 1 : 0), full = c.width / 2 + OVER;
+  const geometry = useMemo(() => curtain(full, c.head + 0.13), [c, full]);
+  useFrame((_, dt) => {
+    const g = group.current;
+    if (!g) return;
+    g.visible = live.room === null || live.visible.has(c.room);
+    k.current += THREE.MathUtils.clamp((live.on.get(c.id) ? 1 : 0) - k.current, -dt / 1.4, dt / 1.4);
+    const wide = (OVER + c.width * 0.17) / full, s = wide + (1.02 - wide) * THREE.MathUtils.smoothstep(k.current, 0, 1);
+    g.children.forEach((m, i) => { m.scale.set(i ? -s : s, 1, 1.5 - 0.6 * s); });
+  });
+  const wall = c.wall + c.inward * (WALL_OUT / 2 + 0.09), at: [number, number, number] = c.axis === 'x' ? [wall, c.head + 0.148, c.centre] : [c.centre, c.head + 0.148, wall];
+  return (
+    <group ref={group} position={at} rotation-y={c.axis === 'x' ? Math.PI / 2 : 0}>
+      {[-full, full].map((x) => <mesh key={x} position-x={x} geometry={geometry} material={M.linen} castShadow receiveShadow />)}
+    </group>
+  );
 }
 
 export function Windows() {
   const geo = useMemo(() => {
     const frame = new Mesh(), clear = new Mesh(), frosted = new Mesh(), rods = new Mesh(), sky = new Mesh();
-    const cloth = new Map<RoomId, THREE.BufferGeometry[]>();
     for (const w of WINDOWS) {
       const a = w.centre - w.width / 2, b = w.centre + w.width / 2;
       const put = (m: Mesh, u0: number, u1: number, y0: number, y1: number, c0: number, c1: number) =>
@@ -44,14 +57,10 @@ export function Windows() {
       const inward = w.wall === 0 ? 1 : w.wall === 3.25 ? 1 : -1;
       const c = inward * (WALL_OUT / 2);
       put(frame, a - 0.06, b + 0.06, w.sill - 0.035, w.sill, Math.min(0, c + inward * 0.09), Math.max(0, c + inward * 0.09));
-      if (!w.curtains) continue;
-      const top = w.head + 0.16, off = inward * (WALL_OUT / 2 + 0.09), over = 0.28;
-      put(rods, a - over - 0.08, b + over + 0.08, top - 0.012, top + 0.012, off - 0.012, off + 0.012);
-      const cw = over + w.width * 0.17, h = top - 0.03;
-      for (const u of [a - over, b + over - cw]) {
-        const x0 = w.axis === 'x' ? w.wall + off : u, z0 = w.axis === 'x' ? u + cw : w.wall + off;
-        cloth.set(w.room, [...(cloth.get(w.room) ?? []), curtain(cw, h).rotateY(w.axis === 'x' ? Math.PI / 2 : 0).translate(x0, top - 0.012, z0)]);
-      }
+    }
+    for (const c of CURTAINS) {
+      const a = c.centre - c.width / 2 - OVER - 0.08, b = c.centre + c.width / 2 + OVER + 0.08, y = c.head + 0.16, off = c.wall + c.inward * (WALL_OUT / 2 + 0.09), t = 0.012;
+      if (c.axis === 'x') rods.box(off - t, y - t, a, off + t, y + t, b); else rods.box(a, y - t, off - t, b, y + t, off + t);
     }
     for (const [room, list] of Object.entries(SKYLIGHTS)) for (const r of list!) {
       const y = Math.max(ceilingHeight(room as RoomId) + 0.3, OUTER_HEIGHT) + 0.06;
@@ -61,7 +70,7 @@ export function Windows() {
       for (const [x0, z0, x1, z1] of [[r[0] - 0.08, r[1] - 0.08, r[2] + 0.08, r[1]], [r[0] - 0.08, r[3], r[2] + 0.08, r[3] + 0.08], [r[0] - 0.08, r[1], r[0], r[3]], [r[2], r[1], r[2] + 0.08, r[3]]] as const)
         frame.box(x0, y - 0.1, z0, x1, y + 0.03, z1);
     }
-    return { frame: frame.build(), clear: clear.build(), frosted: frosted.build(), rods: rods.build(), sky: sky.build(), cloth: [...cloth].map(([room, g]) => [room, mergeGeometries(g)] as const) };
+    return { frame: frame.build(), clear: clear.build(), frosted: frosted.build(), rods: rods.build(), sky: sky.build() };
   }, []);
   return (
     <>
@@ -70,7 +79,7 @@ export function Windows() {
       <mesh geometry={geo.sky} material={M.glass} />
       <mesh geometry={geo.frosted} material={M.frosted} />
       <mesh geometry={geo.rods} material={M.brass} />
-      {geo.cloth.map(([room, g]) => <Cloth key={room} room={room} geometry={g} />)}
+      {CURTAINS.map((c) => <Drapes key={c.id} c={c} />)}
     </>
   );
 }

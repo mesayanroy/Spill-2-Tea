@@ -1,3 +1,5 @@
+import { CURTAINS } from '../house/openings';
+import { DOORS, OPEN_ROOMS, ROOMS, ROOM_IDS, WALL_OUT, roomCentre } from '../house/plan';
 import type { Anchor, HouseObject, Vec3, Verb, VerbId } from './types';
 
 export const VERBS: Record<VerbId, Verb> = {
@@ -24,7 +26,7 @@ const SOFA_SEATS = [seat('left', -0.72, 0.43, 0.08), seat('middle', 0, 0.43, 0.0
 const BED_SIDES: Anchor[] = [{ id: 'left', at: [-0.44, 0.56, 0.05], yaw: 0, pose: 'lie' }, { id: 'right', at: [0.44, 0.56, 0.05], yaw: 0, pose: 'lie' }];
 
 const sofa = (id: string, name: string, x: number, z: number, yaw: number, colour: string): HouseObject =>
-  ({ id, name, room: 'living_room', model: { kind: 'sofa', size: [2.5, 0.82, 0.88], colour }, at: [x, 0, z], yaw, anchors: SOFA_SEATS, verbs: ['sit', 'cuddle'] });
+  ({ id, name, room: 'living_room', model: { kind: 'sofa', size: [2.5, 0.82, 0.88], colour }, at: [x, 0, z], yaw, anchors: SOFA_SEATS, verbs: ['sit', 'cuddle'], doings: ['watch'] });
 const diningChair = (i: number, x: number, z: number, yaw: number): HouseObject =>
   ({ id: `dining_chair_${i}`, name: 'Dining chair', room: 'living_room', model: { kind: 'chair', size: [0.46, 0.88, 0.5], colour: '#b56a4a', wood: 'walnut' }, at: [x, 0, z], yaw, anchors: [seat('seat', 0, 0.47, 0)], verbs: ['sit'] });
 const desk = (n: 1 | 2, x: number, z: number): HouseObject =>
@@ -32,22 +34,34 @@ const desk = (n: 1 | 2, x: number, z: number): HouseObject =>
 const deskChair = (n: 1 | 2, x: number, z: number, colour: string): HouseObject =>
   ({ id: `desk_chair_${n}`, name: 'Desk chair', room: `working_room_${n}`, model: { kind: 'chair', size: [0.52, 0.94, 0.52], colour }, at: [x, 0, z], yaw: -HALF, anchors: [seat('seat', 0, 0.47, 0)], verbs: ['sit', 'work'] });
 
-export const OBJECTS: readonly HouseObject[] = [
+const LIGHT = { on: 'Turn the lamp on', off: 'Turn the lamp off', start: true };
+/** Shorthand for dressing rooms: something against a wall, facing into the room. */
+type More = Partial<Omit<HouseObject, 'model'>> & { colour?: string; wood?: 'oak' | 'walnut' };
+const put = (id: string, name: string, room: HouseObject['room'], kind: HouseObject['model']['kind'], size: Vec3, x: number, z: number, yaw: number, { colour, wood, ...more }: More = {}): HouseObject =>
+  ({ id, name, room, model: { kind, size, colour, wood }, at: [x, 0, z], yaw, anchors: [], verbs: [], ...more });
+const basin = (id: string, room: HouseObject['room'], w: number, x: number, z: number, yaw: number): HouseObject =>
+  put(id, 'Basin', room, 'basin', [w, 0.86, 0.5], x, z, yaw, { colour: '#7d8f86', doings: w > 1.4 ? ['brush_teeth', 'wash_hands', 'freshen_up'] : ['wash_hands', 'brush_teeth', 'freshen_up'], anchors: w > 1.4 ? [stand('a', -0.42, 0.62), stand('b', 0.42, 0.62)] : [stand('a', 0, 0.62)] });
+const shower = (id: string, room: HouseObject['room'], x: number, z: number, yaw: number): HouseObject =>
+  put(id, 'Shower', room, 'shower', [1, 2.1, 0.95], x, z, yaw, { doings: ['shower'], anchors: [{ id: 'in', at: [0, 0.05, 0], yaw: 0, pose: 'stand', inside: true }] });
+const plant = (id: string, room: HouseObject['room'], x: number, z: number, h = 1.3): HouseObject => put(id, 'Plant', room, 'plant', [0.46, h, 0.46], x, z, x * 7, { colour: '#c8714d' });
+const picture = (id: string, room: HouseObject['room'], x: number, z: number, yaw: number, w: number, h: number, colour: string): HouseObject => put(id, 'Painting', room, 'picture', [w, h, 0.04], x, z, yaw, { colour, soft: true });
+
+const DRESSED: readonly HouseObject[] = [
   // Living room: three sofas around a low table, looking at the television on the south wall.
   { id: 'living_rug', name: 'Rug', room: 'living_room', model: { kind: 'rug', size: [4.4, 0.012, 3.0], colour: '#a5573c' }, at: [21, 0, 9.2], yaw: 0, soft: true, anchors: [], verbs: [] },
   sofa('sofa_main', 'Big sofa', 21, 7.35, 0, '#6f7f66'),
   sofa('sofa_west', 'West sofa', 18.15, 9.3, HALF, '#c9a27a'),
   sofa('sofa_east', 'East sofa', 23.85, 9.3, -HALF, '#c9a27a'),
   { id: 'coffee_table', name: 'Coffee table', room: 'living_room', model: { kind: 'table', size: [1.3, 0.4, 0.7], wood: 'walnut' }, at: [21, 0, 9.3], yaw: 0, anchors: [], verbs: ['put_down'], surface: 0.4 },
-  { id: 'tv', name: 'Television', room: 'living_room', model: { kind: 'tv', size: [1.9, 1.75, 0.42], wood: 'walnut' }, at: [21, 0, 11.18], yaw: Math.PI, anchors: [], verbs: [] },
-  { id: 'living_lamp', name: 'Lamp', room: 'living_room', model: { kind: 'lamp', size: [0.42, 1.55, 0.42], colour: '#e8c48a' }, at: [19.35, 0, 7.1], yaw: 0, anchors: [], verbs: [] },
+  { id: 'tv', name: 'Television', room: 'living_room', model: { kind: 'tv', size: [1.9, 1.75, 0.42], wood: 'walnut' }, at: [21, 0, 11.18], yaw: Math.PI, anchors: [], verbs: [], power: { on: 'Turn the TV on', off: 'Turn the TV off', start: false } },
+  { id: 'living_lamp', name: 'Lamp', room: 'living_room', model: { kind: 'lamp', size: [0.42, 1.55, 0.42], colour: '#e8c48a' }, at: [19.35, 0, 7.1], yaw: 0, anchors: [], verbs: [], power: LIGHT },
   // Dining, at the east end.
   { id: 'dining_table', name: 'Dining table', room: 'living_room', model: { kind: 'table', size: [2.0, 0.75, 0.95], wood: 'walnut' }, at: [27.9, 0, 7.8], yaw: 0, anchors: [], verbs: ['eat', 'put_down'], surface: 0.75 },
   ...[27.25, 27.9, 28.55].flatMap((x, i) => [diningChair(i + 1, x, 7.13, 0), diningChair(i + 4, x, 8.47, Math.PI)]),
   // Bedrooms.
   { id: 'main_bed', name: 'Our bed', room: 'main_bedroom', model: { kind: 'bed', size: [1.9, 1.05, 2.16], colour: '#c7b9a4', wood: 'walnut' }, at: [6.84, 0, 8.6], yaw: -HALF, anchors: BED_SIDES, verbs: ['lie', 'sleep'], surface: 0.56 },
-  { id: 'nightstand_1', name: 'Nightstand', room: 'main_bedroom', model: { kind: 'nightstand', size: [0.46, 0.52, 0.4], wood: 'walnut' }, at: [7.7, 0, 7.36], yaw: -HALF, anchors: [], verbs: ['put_down'], surface: 0.52 },
-  { id: 'nightstand_2', name: 'Nightstand', room: 'main_bedroom', model: { kind: 'nightstand', size: [0.46, 0.52, 0.4], wood: 'walnut' }, at: [7.7, 0, 9.84], yaw: -HALF, anchors: [], verbs: ['put_down'], surface: 0.52 },
+  { id: 'nightstand_1', name: 'Nightstand', room: 'main_bedroom', model: { kind: 'nightstand', size: [0.46, 0.52, 0.4], wood: 'walnut' }, at: [7.7, 0, 7.36], yaw: -HALF, anchors: [], verbs: ['put_down'], surface: 0.52, power: LIGHT },
+  { id: 'nightstand_2', name: 'Nightstand', room: 'main_bedroom', model: { kind: 'nightstand', size: [0.46, 0.52, 0.4], wood: 'walnut' }, at: [7.7, 0, 9.84], yaw: -HALF, anchors: [], verbs: ['put_down'], surface: 0.52, power: LIGHT },
   { id: 'guest_bed', name: 'Guest bed', room: 'bedroom_2', model: { kind: 'bed', size: [1.7, 0.98, 2.1], colour: '#8fa3a8', wood: 'oak' }, at: [18.8, 0, 1.3], yaw: -HALF, anchors: BED_SIDES, verbs: ['lie', 'sleep'], surface: 0.56 },
   // Work.
   desk(1, 8.46, 6.75), deskChair(1, 9.16, 6.75, '#4d6a73'),
@@ -65,8 +79,96 @@ export const OBJECTS: readonly HouseObject[] = [
   { id: 'shop_terminal', name: 'Shop', room: 'inventory', model: { kind: 'terminal', size: [1.2, 0.95, 0.5], wood: 'oak' }, at: [38.7, 0, 0.42], yaw: 0, anchors: [], verbs: ['shop'] },
   { id: 'wrapping_table', name: 'Gift-wrapping table', room: 'inventory', model: { kind: 'table', size: [1.5, 0.9, 0.7], wood: 'oak' }, at: [43.4, 0, 1.6], yaw: -HALF, anchors: [], verbs: ['wrap', 'put_down'], surface: 0.9 },
   { id: 'inventory_shelf', name: 'Shelves', room: 'inventory', model: { kind: 'shelf', size: [2.2, 1.9, 0.38], wood: 'oak' }, at: [38.4, 0, 3.72], yaw: Math.PI, anchors: [], verbs: [] },
+  // Bathrooms. Glass is frosted, and the bath is all foam.
+  put('bathtub', 'Bathtub', 'main_bathroom', 'tub', [1.9, 0.62, 1.0], 21.5, 12.12, 0, { doings: ['bath'], anchors: [{ id: 'left', at: [-0.46, 0.0, 0], yaw: HALF, pose: 'sit', inside: true }, { id: 'right', at: [0.46, 0.0, 0], yaw: -HALF, pose: 'sit', inside: true }] }),
+  basin('double_basin', 'main_bathroom', 1.7, 18.6, 15.14, Math.PI), shower('shower_main', 'main_bathroom', 24.6, 12.1, 0),
+  put('toilet_main', 'Toilet', 'main_bathroom', 'toilet', [0.4, 0.78, 0.66], 25.9, 15.05, Math.PI), plant('plant_bath', 'main_bathroom', 16.8, 12.05),
+  put('bath_rug', 'Bath mat', 'main_bathroom', 'rug', [1.6, 0.012, 0.9], 21.5, 13.25, 0, { colour: '#7d8f86', soft: true }),
+  basin('basin_1', 'bathroom_1', 0.9, 10.2, 3.64, Math.PI), shower('shower_1', 'bathroom_1', 8.6, 0.6, 0), put('toilet_1', 'Toilet', 'bathroom_1', 'toilet', [0.4, 0.78, 0.66], 10.9, 0.48, 0),
+  basin('basin_2', 'bathroom_2', 0.9, 7.64, 19, -HALF), shower('shower_2', 'bathroom_2', 7.35, 20.9, Math.PI), put('toilet_2', 'Toilet', 'bathroom_2', 'toilet', [0.4, 0.78, 0.66], 3.72, 20.6, HALF),
+  // Laundry.
+  put('washer', 'Washing machine', 'laundry', 'washer', [0.62, 0.86, 0.62], 15.84, 8.6, -HALF, { colour: '#eee9df', power: { on: 'Start a wash', off: 'Stop the wash', start: false } }),
+  put('dryer', 'Dryer', 'laundry', 'washer', [0.62, 0.86, 0.62], 15.84, 9.25, -HALF, { colour: '#d9d3c6', power: { on: 'Start the dryer', off: 'Stop the dryer', start: false } }),
+  put('fold_table', 'Folding table', 'laundry', 'fold_table', [1.4, 0.9, 0.62], 15.84, 10.62, -HALF, { colour: '#a8623f', doings: ['fold'], anchors: [stand('a', -0.36, 0.68), stand('b', 0.36, 0.68)] }),
+  put('ironing_board', 'Ironing board', 'laundry', 'ironing_board', [1.2, 0.9, 0.36], 12.4, 11.32, Math.PI, { colour: '#c9a27a', doings: ['iron'], anchors: [stand('a', 0, 0.5)] }),
+  put('laundry_basket', 'Laundry basket', 'laundry', 'basket', [0.46, 0.58, 0.46], 12.0, 8.5, 0),
+  // Closet and bedrooms.
+  put('closet_wardrobe', 'Wardrobe', 'walk_in_closet', 'wardrobe', [2.2, 2.2, 0.6], 11.9, 13.6, HALF, { wood: 'walnut' }),
+  put('shoe_wall', 'Shoe wall', 'walk_in_closet', 'shoe_rack', [1.6, 1.7, 0.34], 13.5, 15.25, Math.PI, { wood: 'oak' }),
+  put('closet_mirror', 'Mirror', 'walk_in_closet', 'mirror', [0.9, 1.9, 0.06], 15.1, 15.38, Math.PI, { wood: 'oak' }),
+  put('vanity', 'Vanity', 'walk_in_closet', 'dresser', [1.1, 0.78, 0.45], 15.92, 12.6, -HALF, { wood: 'oak', doings: ['freshen_up'], anchors: [stand('a', 0, 0.64)] }),
+  put('bedroom_wardrobe', 'Wardrobe', 'main_bedroom', 'wardrobe', [1.8, 2.2, 0.6], 7.58, 11.2, -HALF, { wood: 'walnut' }),
+  put('bedroom_dresser', 'Dresser', 'main_bedroom', 'dresser', [1.2, 0.78, 0.45], 4.2, 11.93, Math.PI, { wood: 'walnut', doings: ['freshen_up'], anchors: [stand('a', 0, 0.64)], verbs: ['put_down'], surface: 0.78 }),
+  put('bedroom_mirror', 'Mirror', 'main_bedroom', 'mirror', [0.8, 1.9, 0.06], 3.4, 6.2, HALF, { wood: 'walnut' }),
+  put('bedroom_rug', 'Rug', 'main_bedroom', 'rug', [1.7, 0.012, 2.6], 4.8, 8.6, 0, { colour: '#7d2f45', soft: true }),
+  put('guest_chair', 'Reading chair', 'bedroom_2', 'armchair', [0.82, 0.9, 0.82], 13.6, 0.72, 0, { colour: '#5e7a5a', doings: ['read'], verbs: ['sit'], anchors: [seat('seat', 0, 0.44, 0.06)] }),
+  put('guest_mirror', 'Mirror', 'bedroom_2', 'mirror', [0.8, 1.9, 0.06], 14.4, 3.86, Math.PI, { wood: 'oak' }), plant('plant_guest', 'bedroom_2', 12.0, 0.5, 1.0),
+  // Living room corner for reading, and things on the walls.
+  put('bookshelf', 'Bookshelf', 'living_room', 'shelf', [1.8, 1.9, 0.34], 20.2, 4.3, 0, { wood: 'walnut' }),
+  put('reading_chair', 'Reading chair', 'living_room', 'armchair', [0.82, 0.9, 0.82], 22.1, 4.75, 0, { colour: '#b56a4a', doings: ['read'], verbs: ['sit'], anchors: [seat('seat', 0, 0.44, 0.06)] }),
+  plant('plant_living_1', 'living_room', 30.7, 4.6, 1.6), plant('plant_living_2', 'living_room', 16.8, 10.9, 1.5),
+  picture('painting_1', 'living_room', 23.9, 4.1, 0, 1.0, 0.7, '#c4703f'), picture('painting_2', 'living_room', 28.6, 4.1, 0, 0.8, 1.0, '#34507a'), picture('painting_3', 'living_room', 24.6, 11.4, Math.PI, 1.2, 0.8, '#5e7a5a'),
+  picture('painting_4', 'corridor_w', 7.1, 16.9, Math.PI, 0.7, 0.7, '#a5573c'), picture('painting_5', 'entry', 34.5, 21.4, Math.PI, 1.3, 0.8, '#7d2f45'), picture('painting_6', 'ball_room', 13.0, 15.6, 0, 1.0, 1.2, '#c79a4b'),
+  // Temple.
+  put('mandir', 'Mandir', 'temple', 'mandir', [1.3, 1.9, 0.6], 7.58, 13.87, -HALF, { wood: 'walnut', doings: ['ring_bell'], anchors: [stand('a', 0, 0.66)], power: { on: 'Light the diya', off: 'Let the diya rest', start: false } }),
+  put('temple_seat', 'Low seat', 'temple', 'bench', [1.2, 0.42, 0.5], 4.4, 13.87, HALF, { colour: '#c4703f', wood: 'walnut', doings: ['sit_quietly'], verbs: ['sit'], anchors: [seat('left', -0.32, 0.42, 0), seat('right', 0.32, 0.42, 0)] }),
+  // Working rooms.
+  put('whiteboard_1', 'Whiteboard', 'working_room_1', 'whiteboard', [1.3, 1.9, 0.06], 11.38, 7.3, -HALF, { doings: ['plan'], anchors: [stand('a', 0, 0.52)] }), put('shelf_work_1', 'Bookshelf', 'working_room_1', 'shelf', [1.1, 1.9, 0.34], 10.6, 4.3, 0, { wood: 'oak' }),
+  put('whiteboard_2', 'Whiteboard', 'working_room_2', 'whiteboard', [1.6, 1.9, 0.06], 11.38, 12.2, -HALF, { doings: ['plan'], anchors: [stand('a', 0, 0.52)] }), put('shelf_work_2', 'Bookshelf', 'working_room_2', 'shelf', [1.4, 1.9, 0.34], 8.3, 14.2, HALF, { wood: 'walnut' }), plant('plant_work', 'working_room_2', 8.5, 9.3, 1.2),
+  // Entry.
+  put('shoe_rack', 'Shoe rack', 'entry', 'shoe_rack', [1.1, 0.9, 0.34], 42.9, 21.24, Math.PI, { wood: 'oak' }), put('entry_mirror', 'Mirror', 'entry', 'mirror', [0.8, 1.9, 0.06], 35.6, 17.64, 0, { wood: 'oak' }),
+  put('entry_bench', 'Bench', 'entry', 'bench', [1.5, 0.42, 0.5], 33.4, 17.86, 0, { colour: '#5e7a5a', wood: 'oak', verbs: ['sit'], anchors: [seat('left', -0.38, 0.42, 0), seat('right', 0.38, 0.42, 0)] }),
+  put('entry_rug', 'Doormat', 'entry', 'rug', [2.4, 0.012, 1.3], 41, 20.4, 0, { colour: '#34507a', soft: true }), plant('plant_entry', 'entry', 31.8, 20.95, 1.6), plant('plant_passage', 'passage_s', 22.6, 20.9, 1.6),
+  // Studio.
+  put('piano', 'Piano', 'studio', 'piano', [1.45, 1.15, 1.15], 37.15, 9.42, 0, { wood: 'walnut', doings: ['play_piano'], anchors: [{ id: 'stool', at: [0, 0.48, 0.36], yaw: Math.PI, pose: 'sit' }] }),
+  put('easel', 'Easel', 'studio', 'easel', [0.7, 1.6, 0.56], 32.6, 9.12, 0, { wood: 'oak', doings: ['paint_picture'], anchors: [stand('a', 0, 0.6)] }),
+  put('yoga_mats', 'Mats', 'ball_room', 'mats', [1.7, 0.012, 1.8], 13.0, 20.3, 0, { soft: true, doings: ['stretch'], anchors: [stand('a', -0.45, 0, 0), stand('b', 0.45, 0, 0)] }),
+  put('mirror_wall', 'Mirror wall', 'ball_room', 'mirror', [5, 2.4, 0.06], 17.4, 15.64, 0, { wood: 'oak' }), plant('plant_ball', 'ball_room', 21.5, 21.0, 1.6),
+  // Waiting for a pet.
+  put('pet_house', 'Pet house', 'pet_room', 'pet_house', [0.9, 0.85, 0.9], 32.0, 4.75, 0, { wood: 'oak', colour: '#a5573c' }), put('pet_bowls', 'Bowls', 'pet_room', 'bowls', [0.6, 0.08, 0.3], 33.4, 4.4, 0, { soft: true, doings: ['feed_pet'], anchors: [stand('a', -0.32, 0.6), stand('b', 0.32, 0.6)] }),
+  put('grooming_table', 'Grooming table', 'pet_room', 'table', [1.1, 0.85, 0.6], 36.4, 4.45, 0, { wood: 'oak', verbs: ['put_down'], surface: 0.85, doings: ['groom_pet'], anchors: [stand('a', -0.36, 0.68), stand('b', 0.36, 0.68)] }), put('toy_basket', 'Toy basket', 'pet_room', 'basket', [0.5, 0.42, 0.5], 38.7, 8.2, 0, { doings: ['play_pet'], anchors: [{ id: 'a', at: [-0.72, 0, 0], yaw: HALF, pose: 'stand' }, { id: 'b', at: [0, 0, -0.72], yaw: 0, pose: 'stand' }] }), put('pet_rug', 'Rug', 'pet_room', 'rug', [3, 0.012, 2.2], 35.2, 6.6, 0, { colour: '#5e7a5a', soft: true }),
+  put('toaster', 'Toaster', 'kitchen_small', 'toaster', [1.0, 0.9, 0.62], 12.45, 7.58, Math.PI, { colour: '#a8623f', doings: ['snack'], anchors: [stand('a', 0, 0.68)], verbs: ['put_down'], surface: 0.9 }),
+  // Balconies.
+  put('jhula', 'Swing', 'balcony_e', 'swing', [1.7, 2.0, 0.9], 41.6, 12.95, Math.PI, { wood: 'walnut', colour: '#c4455a', doings: ['swing'], verbs: ['sit'], anchors: [seat('left', -0.38, 0.5, 0), seat('right', 0.38, 0.5, 0)] }),
+  put('telescope', 'Telescope', 'balcony_e', 'telescope', [0.6, 1.5, 0.6], 43.1, 11.0, HALF, { doings: ['stargaze'], anchors: [stand('a', -0.3, -0.62, 0), stand('b', 0.4, -0.62, 0)] }),
+  put('planter_e', 'Planter', 'balcony_e', 'planter', [1.6, 0.85, 0.38], 43.68, 6.2, -HALF, { colour: '#c8714d', doings: ['water_plants'], anchors: [stand('a', 0, 0.52)] }),
+  put('planter_w', 'Planter', 'balcony_w', 'planter', [1.6, 0.85, 0.38], 0.36, 11, HALF, { colour: '#5f7466', doings: ['water_plants'], anchors: [stand('a', 0, 0.52)] }),
+  put('sunset_bench', 'Bench', 'balcony_w', 'bench', [1.5, 0.42, 0.5], 2.82, 12.6, -HALF, { colour: '#e2c88f', wood: 'oak', doings: ['sit_quietly'], verbs: ['sit'], anchors: [seat('left', -0.38, 0.42, 0), seat('right', 0.38, 0.42, 0)] }), plant('plant_balcony_w', 'balcony_w', 2.8, 14.3, 1.4),
+  // The gym, at the foot of the stairs.
+  put('light_gym', 'Light switch', 'gym', 'switch', [0.09, 1.24, 0.024], 11.637, 59.1, HALF, { soft: true, power: { on: 'Lights on', off: 'Lights off', start: true } }),
+  put('gym_mirror', 'Mirror wall', 'gym', 'mirror', [7, 2.4, 0.06], 18.6, 51.67, 0, { wood: 'oak' }),
+  put('treadmills', 'Treadmills', 'gym', 'treadmill', [1.9, 1.35, 1.8], 14.6, 53.6, Math.PI, { doings: ['run'], anchors: [{ id: 'a', at: [-0.475, 0.15, -0.1], yaw: 0, pose: 'stand', inside: true }, { id: 'b', at: [0.475, 0.15, -0.1], yaw: 0, pose: 'stand', inside: true }] }),
+  put('squat_rack', 'Squat rack', 'gym', 'squat_rack', [1.5, 2.2, 1.2], 18.6, 53.5, Math.PI, { doings: ['squat'], anchors: [{ id: 'lift', at: [0, 0.02, 0.1], yaw: 0, pose: 'stand', inside: true }, { id: 'spot', at: [0, 0, -1.0], yaw: 0, pose: 'stand' }] }),
+  put('bench_press', 'Bench', 'gym', 'bench_press', [1.3, 1.05, 1.9], 22.6, 54.1, 0, { doings: ['bench'], anchors: [{ id: 'lift', at: [0, 0.47, 0.22], yaw: 0, pose: 'lie', inside: true }, { id: 'spot', at: [0, 0, -1.32], yaw: 0, pose: 'stand' }] }),
+  put('dumbbells', 'Dumbbells', 'gym', 'dumbbells', [1.9, 0.95, 0.5], 26.35, 54.6, -HALF, { doings: ['curl'], anchors: [stand('a', -0.55, 0.95, 0), stand('b', 0.55, 0.95, 0)] }),
+  put('cable', 'Cable machine', 'gym', 'cable', [1.2, 2.2, 0.9], 26.15, 58.2, -HALF, { doings: ['pull_down'], anchors: [stand('a', 0, 0.78)] }),
+  put('leg_press', 'Leg press', 'gym', 'leg_press', [1.0, 1.4, 1.7], 15.2, 60.4, Math.PI, { doings: ['leg_press'], anchors: [{ id: 'seat', at: [0, 0.46, -0.3], yaw: 0, pose: 'sit' }] }),
+  put('chest_press', 'Chest press', 'gym', 'chest_press', [1.1, 1.6, 1.2], 17.6, 60.7, Math.PI, { doings: ['chest_press'], anchors: [{ id: 'seat', at: [0, 0.47, -0.05], yaw: 0, pose: 'sit' }] }),
+  put('gym_mats', 'Mats', 'gym', 'mats', [1.7, 0.012, 1.8], 18.6, 57.2, 0, { soft: true, doings: ['stretch'], anchors: [stand('a', -0.45, 0, 0), stand('b', 0.45, 0, 0)] }), plant('plant_gym', 'gym', 26.3, 60.9, 1.6),
+  // Store rooms.
+  put('rack_1', 'Shelves', 'store_room_1', 'rack', [1.9, 1.9, 0.45], 3.7, 0.36, 0, { wood: 'oak' }), put('rack_2', 'Shelves', 'store_room_2', 'rack', [2.4, 1.9, 0.45], 30.92, 18.5, -HALF, { wood: 'oak' }), put('rack_3', 'Shelves', 'store_room_3', 'rack', [2.6, 1.9, 0.45], 41.6, 14.08, 0, { wood: 'oak' }),
 ];
 
+/** Curtains are switched, too: on means drawn. */
+const curtains = CURTAINS.map((c): HouseObject => {
+  const wall = c.wall + c.inward * (WALL_OUT / 2 + 0.09), yaw = c.axis === 'x' ? c.inward * HALF : c.inward === 1 ? 0 : Math.PI;
+  return put(c.id, 'Curtains', c.room, 'curtain', [c.width + 0.56, c.head + 0.13, 0.08], c.axis === 'x' ? wall : c.centre, c.axis === 'x' ? c.centre : wall, yaw, { soft: true, power: { on: 'Draw the curtains', off: 'Open the curtains', start: false } });
+});
+/** A light switch beside a door of every room, wherever no furniture hides it. */
+const switches = ROOM_IDS.filter((r) => !OPEN_ROOMS.has(r) && !DRESSED.some((o) => o.id === `light_${r}`)).flatMap((room): HouseObject[] => {
+  const [cx, cz] = roomCentre(room);
+  for (const d of DOORS.filter((x) => (x.a === room || x.b === room))) for (const s of [1, -1]) {
+    const side = Math.sign((d.axis === 'x' ? cx : cz) - d.wall) || 1, wall = d.wall + side * (WALL_OUT / 2 + 0.012), along = d.centre + s * (d.width / 2 + 0.2);
+    const [x, z] = d.axis === 'x' ? [wall, along] : [along, wall];
+    const o = put(`light_${room}`, 'Light switch', room, 'switch', [0.09, 1.24, 0.024], x, z, d.axis === 'x' ? side * HALF : side === 1 ? 0 : Math.PI, { soft: true, power: { on: 'Lights on', off: 'Lights off', start: true } }), f = footprint(o);
+    if (!ROOMS[room].some((r) => x > r[0] + 0.1 && x < r[2] - 0.1 && z > r[1] + 0.1 && z < r[3] - 0.1)) continue;
+    if (DOORS.some((e) => e !== d && (e.a === room || e.b === room) && Math.abs((e.axis === 'x' ? x : z) - e.wall) < 0.3 && Math.abs((e.axis === 'x' ? z : x) - e.centre) < e.width / 2 + 0.1)) continue;
+    if (DRESSED.some((b) => { const g = footprint(b); return g.height > 1 && f.x0 < g.x1 + 0.15 && f.x1 > g.x0 - 0.15 && f.z0 < g.z1 + 0.15 && f.z1 > g.z0 - 0.15; })) continue;
+    return [o];
+  }
+  return [];
+});
+export const OBJECTS: readonly HouseObject[] = [...DRESSED, ...curtains, ...switches];
 const byId = new Map(OBJECTS.map((o) => [o.id, o]));
 export const objectById = (id: string): HouseObject | undefined => byId.get(id);
 

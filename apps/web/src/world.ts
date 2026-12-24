@@ -1,4 +1,4 @@
-import type { CookView, PairView, Pose, RoomId, ThingView } from '@s2t/shared';
+import { OBJECTS, type CookView, type PairView, type Pose, type RoomId, type ThingView } from '@s2t/shared';
 import type { Body } from './avatar/Body';
 
 /** Live values read and written every frame. Kept out of React on purpose. */
@@ -22,7 +22,11 @@ export const live = {
   /** The moment the two are sharing, or null. */
   pair: null as PairView | null,
   cook: null as CookView | null,
+  /** Which lamps and machines are on. */
+  on: new Map(OBJECTS.flatMap((o) => (o.power ? [[o.id, o.power.start] as [string, boolean]] : []))),
   things: new Map<string, ThingView>(), thingsVersion: '', partnerId: '',
+  /** Where the pet is and what it is doing. */
+  pet: { x: 0, z: 0, yaw: 0, speed: 0, act: 'idle', ball: 0, bx: 0, bz: 0 },
   /** Add this to Date.now() for the server's clock. */
   clock: 0,
   /** Waypoints for the test autopilot. */

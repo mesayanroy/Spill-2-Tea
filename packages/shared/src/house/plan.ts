@@ -29,6 +29,11 @@ export const DOORS: readonly Door[] = (raw.doors as unknown as [string, string, 
   }),
 );
 
+/** The lower level. On the flat map it lies beyond the garden; see stairs.ts. */
+export const LOWER: ReadonlySet<RoomId> = new Set<RoomId>(['gym']);
+const SOUTH = Math.max(...Object.values(ROOMS).flat().map((r) => r[3]));
+/** Everything there is on the map, upstairs and down. */
+export const MAP_SIZE = { x: HOUSE_SIZE.x, z: SOUTH } as const;
 export const DOOR_HEIGHT = 2.1;
 export const WALL_IN = 0.12;
 export const WALL_OUT = 0.25;

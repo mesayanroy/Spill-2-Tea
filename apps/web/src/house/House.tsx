@@ -1,5 +1,5 @@
 import {
-  HOUSE_SIZE, OPEN_ROOMS, RAILING_HEIGHT, ROOMS, ROOM_IDS, ROOM_INFO, WALLS, ceilingHeight, rectArea, roomAt, roomCentre,
+  HOUSE_SIZE, OBJECTS, OPEN_ROOMS, RAILING_HEIGHT, ROOMS, ROOM_IDS, ROOM_INFO, WALLS, ceilingHeight, rectArea, roomAt, roomCentre,
   roomsFromOutside, solidSpans, visibleRooms, type RoomId,
 } from '@s2t/shared';
 import { useFrame } from '@react-three/fiber';
@@ -12,8 +12,11 @@ import { live } from '../world';
 import { Blankets } from './Blanket';
 import { Doors } from './Doors';
 import { Furniture } from './Furniture';
-import { GARDEN_RECT, Mesh, buildHouse } from './geometry';
-import { M, floorMaterial, wallMaterial } from './materials';
+import { GARDEN_RECT, HOLES, Mesh, buildHouse, slab } from './geometry';
+import { M, floorMaterial, lampGlass, wallMaterial } from './materials';
+import { Mirrors } from './Mirrors';
+import { Stairs } from './Stairs';
+import { Switched } from './Switched';
 import { Windows } from './Windows';
 
 let built: ReturnType<typeof buildHouse> | null = null;
@@ -73,7 +76,7 @@ function Pendants({ id }: { id: RoomId }) {
     }
     return [mergeGeometries(g), mergeGeometries(b)];
   }, [id]);
-  return <><mesh geometry={glass} material={M.lamp} /><mesh geometry={brass} material={M.brass} /></>;
+  return <><mesh geometry={glass} material={lampGlass(`light_${id}`)} /><mesh geometry={brass} material={M.brass} /></>;
 }
 
 const LAMPS = 5;
@@ -89,13 +92,13 @@ function RoomLights() {
   const spots = useMemo(() => ROOM_IDS.filter((r) => !OPEN_ROOMS.has(r)).flatMap((id) => {
     const s = lampSpots(id);
     const area = ROOMS[id].reduce((t, r) => t + rectArea(r), 0) / s.length;
-    return s.map(([x, z]) => ({ id, x, z, y: ceilingHeight(id) - 0.75, area }));
-  }), []);
+    return s.map(([x, z]) => ({ id, x, z, y: ceilingHeight(id) - 0.75, area, by: `light_${id}` }));
+  }).concat(OBJECTS.filter((o) => o.power && ['lamp', 'nightstand'].includes(o.model.kind)).map((o) => ({ id: o.room, x: o.at[0], z: o.at[2], y: o.model.kind === 'lamp' ? 1.42 : 0.82, area: 3, by: o.id }))), []);
   const warm = useMemo(() => new THREE.Color('#ffc98a'), []), cool = useMemo(() => new THREE.Color('#fff1de'), []);
   useFrame(({ camera }, dt) => {
     const tod = useStore.getState().tod;
     const power = { day: 0.4, golden: 0.75, dawn: 0.75, night: 1 }[tod];
-    const picks = spots.filter((s) => live.visible.has(s.id))
+    const picks = spots.filter((s) => live.visible.has(s.id) && live.on.get(s.by))
       .map((s) => ({ s, d: Math.hypot(s.x - camera.position.x, s.z - camera.position.z) - (s.id === live.room ? 20 : 0) }))
       .sort((a, b) => a.d - b.d).slice(0, LAMPS).map((p) => p.s);
     // The two shadow-casting lamps belong to the two nearest spots: hand them over when that changes.
@@ -158,7 +161,7 @@ function Garden() {
     const path = new Mesh();
     path.box(40.2, -0.05, HOUSE_SIZE.z + 0.12, 41.8, 0.004, z1);
     const grass = new Mesh();
-    grass.quad([x0, -0.03, z1], [x1, -0.03, z1], [x1, -0.03, z0], [x0, -0.03, z0], [0, 1, 0], [[x0, z1], [x1, z1], [x1, z0], [x0, z0]]);
+    slab(grass, GARDEN_RECT, -0.03, true, HOLES); // open where stairs go down
     return { grass: grass.build(), rail: rail.build(), top: top.build(), wall: wall.build(), cope: cope.build(), path: path.build() };
   }, []);
   return (
@@ -186,6 +189,9 @@ export function House({ all }: { all?: boolean }) {
       <mesh geometry={h.outside} material={M.outside} castShadow receiveShadow />
       <mesh name="roof" geometry={h.roof} material={M.roof} castShadow receiveShadow />
       <Furniture />
+      <Switched />
+      <Mirrors />
+      <Stairs />
       <Blankets />
       <Doors />
       <Windows />

@@ -113,4 +113,21 @@ kbd { font: inherit; font-weight: 700; border: 1px solid currentColor; border-ra
 .track em { position: absolute; top: -4px; bottom: -4px; width: 4px; margin-left: -2px; background: var(--hibiscus); border-radius: 2px; } .track.heat b { position: absolute; top: 0; bottom: 0; background: #a9bf98; border-radius: 5px; }
 @media (prefers-reduced-motion: reduce) { .love i { transition: none; } .note p, .roomname { animation-timing-function: step-end; } }
 .curtain { position: absolute; inset: 0; opacity: 0; display: grid; place-items: center; background: radial-gradient(ellipse at center, #3a1d1c, #150b0e 75%); }
+.mist { position: absolute; inset: 0; opacity: 0; transition: opacity 2s; background: radial-gradient(ellipse at 50% 40%, rgba(255, 250, 244, 0.1) 20%, rgba(255, 250, 244, 0.72) 100%); }
+.mist.steam { opacity: 1; } .mist.foam { opacity: 0.45; }
+.curtain.shade { background: #17110d; }
 .curtain.night { background: #0b0d16; } .curtain p { opacity: 0; font-family: 'Young Serif', serif; font-size: 2rem; transition: opacity 1.2s; } .curtain[data-morning='true'] p { opacity: 1; }
+.reps { position: absolute; left: 50%; bottom: 16%; translate: -50% 0; text-align: center; color: #fff; text-shadow: 0 1px 4px #000a; }
+.reps i { display: block; margin: 0 auto 0.6rem; width: 3.4rem; height: 3.4rem; border-radius: 50%; border: 2px solid #fff9; background: radial-gradient(circle, var(--rose, #c4455a) calc(var(--k, 0) * 68%), transparent calc(var(--k, 0) * 68% + 2%)); }
+.reps p { margin: 0; } .reps small { opacity: 0.8; }
+.command { position: absolute; left: 50%; bottom: 14%; transform: translateX(-50%); width: min(26rem, calc(100vw - 2rem)); display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 0.6rem; background: var(--milk); color: var(--ink); text-shadow: none; border-radius: 8px; padding: 0.7rem 1rem; }
+.command label { font-family: 'Young Serif', serif; }
+.command input { flex: 1; min-width: 0; border: 0; border-bottom: 2px solid #b9ad9a; background: none; color: inherit; font: inherit; font-size: 1.1rem; padding: 0.2rem; }
+.command ul { list-style: none; margin: 0; padding: 0; width: 100%; display: flex; flex-wrap: wrap; gap: 0.3rem; }
+.command li { padding: 0.15rem 0.55rem; border-radius: 99px; background: #e6dccb; cursor: pointer; font-size: 0.9rem; } .command li.on { background: var(--ink); color: var(--milk); }
+.sheet code { display: inline-block; font: inherit; background: #e6dccb; border-radius: 4px; padding: 0.05rem 0.45rem; margin: 0.12rem 0.2rem 0.12rem 0; }
+.sheet h3 { font-size: 1rem; margin: 1rem 0 0.3rem; }
+.chips { display: flex; flex-wrap: wrap; gap: 0.4rem 1.1rem; } .chips label { display: flex; align-items: center; gap: 0.4rem; text-transform: capitalize; }
+.sheet fieldset { border: 0; padding: 0; margin: 0.8rem 0; } .sheet legend { padding: 0; margin-bottom: 0.35rem; font-weight: 600; }
+.bars { display: grid; gap: 0.35rem; margin: 0.5rem 0; } .bars div { display: grid; grid-template-columns: 4rem 1fr; align-items: center; } .bars dd { margin: 0; height: 0.5rem; border-radius: 99px; background: #e0d5c2; overflow: hidden; } .bars i { display: block; height: 100%; background: #b4553f; }
+.levels, .rules { list-style: none; padding: 0; margin: 0.4rem 0; display: grid; gap: 0.3rem; } .later { opacity: 0.55; }

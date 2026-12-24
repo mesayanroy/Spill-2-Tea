@@ -3,7 +3,8 @@ import { useFrame } from '@react-three/fiber';
 import { useMemo, useRef } from 'react';
 import type { Group } from 'three';
 import { live } from '../world';
-import { Kit, furnish } from './models';
+import { Kit } from './kit';
+import { furnish } from './models';
 
 /** All furniture, from the registry. One group per room, shown only when the room can be seen. */
 export function Furniture() {

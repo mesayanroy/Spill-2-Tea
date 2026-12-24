@@ -1,4 +1,4 @@
-import { CARD_MAX, ITEMS, JOBS, LEVELS, itemById, type Reaction, type TaskView } from '@s2t/shared';
+import { CARD_MAX, COATS, ITEMS, LEVELS_OF_TRUST, MAX_RULES, JOBS, LEVELS, itemById, type PetKind, type Reaction, type TaskView } from '@s2t/shared';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { leaveAndSignOut, wish } from '../net/session';
 import { set, tell, useStore } from '../store';
@@ -26,7 +26,39 @@ export function Panels() {
   if (panel === 'result') return <Result />;
   if (panel === 'unwrapped') return <Opened />;
   if (panel === 'rate') return <Rate />;
+  if (panel === 'adopt') return <Adopt />;
+  if (panel === 'pet') return <TrickBook />;
   return null;
+}
+
+function Adopt() {
+  const partner = useStore((s) => s.partner), [kind, setKind] = useState<PetKind>('dog'), [coat, setCoat] = useState('honey'), [name, setName] = useState('');
+  return (
+    <Sheet title="Bring a pet home">
+      <form onSubmit={(e) => { e.preventDefault(); wish('adopt', { kind, coat, name }); close(); }}>
+        <p className="quiet">One pet, and it belongs to both of you. {partner?.name} will be asked too.</p>
+        <fieldset><legend>Who moves in?</legend><div className="chips">{(['dog', 'cat'] as const).map((k) => <label key={k}><input type="radio" name="kind" checked={kind === k} onChange={() => { setKind(k); setCoat(Object.keys(COATS[k])[0]!); }} /> {k === 'dog' ? 'A dog' : 'A cat'}</label>)}</div></fieldset>
+        <fieldset><legend>Coat</legend><div className="chips">{Object.entries(COATS[kind]).map(([c, [back, belly]]) => <label key={c}><input type="radio" name="coat" checked={coat === c} onChange={() => { setCoat(c); }} /><span className="swatch" style={{ background: `linear-gradient(135deg, ${back} 55%, ${belly} 55%)` }} aria-hidden /> {c}</label>)}</div></fieldset>
+        <label className="field">Name<input value={name} onChange={(e) => { setName(e.target.value); }} maxLength={16} /></label>
+        <button className="primary" disabled={!name.trim()}>Ask {partner?.name}</button>
+      </form>
+    </Sheet>
+  );
+}
+
+function TrickBook() {
+  const pet = useStore((s) => s.pet);
+  if (!pet) return null;
+  const bars = [['Food', pet.needs.food], ['Play', pet.needs.play], ['Coat', pet.needs.clean], ['Trust', pet.needs.trust]] as const;
+  return (
+    <Sheet title={`${pet.name}'s trick book`}>
+      <dl className="bars">{bars.map(([n, v]) => <div key={n}><dt>{n}</dt><dd><i style={{ width: `${v}%` }} /></dd></div>)}</dl>
+      <p className="quiet">Press C and type. Every new trick you teach adds to trust.</p>
+      <ul className="levels">{LEVELS_OF_TRUST.map((l) => <li key={l.name} className={pet.needs.trust >= l.trust ? '' : 'later'}><b>{l.trust ? `From trust ${l.trust}` : 'From the start'}</b> {l.examples.map((e) => <code key={e}>{e}</code>)}</li>)}</ul>
+      {pet.tricks.length > 0 && <><h3>Learned together: {pet.tricks.length}</h3><p>{pet.tricks.map((x) => <code key={x}>{x}</code>)}</p></>}
+      {pet.rules.length > 0 && <><h3>Standing rules, {pet.rules.length} of {MAX_RULES}</h3><ul className="rules">{pet.rules.map((r) => <li key={r.id}><code>{r.text}</code> <button onClick={() => { wish('pet_forget', { rule: r.id }); }} aria-label={`Forget ${r.text}`}>Forget</button></li>)}</ul></>}
+    </Sheet>
+  );
 }
 
 function Shop() {
