@@ -33,7 +33,9 @@ export type RolePose = {
   contacts: Contact[];
 };
 export type PairPose = { a: RolePose; b: RolePose; /** Turns the couple slowly, degrees per second. */ turn?: number; /** Step from foot to foot: metres and seconds. */ sway?: { side: number; every: number } };
-export const POSES = raw as unknown as Partial<Record<PairId, PairPose>>;
+const drawn = raw as unknown as Partial<Record<PairId, PairPose>>, awake = (r: RolePose): RolePose => ({ ...r, eyesClosed: 0.2, smile: 0.6 });
+/** Cuddling in bed is lying as in sleep, but awake. */
+export const POSES: Partial<Record<PairId, PairPose>> = drawn.sleep ? { ...drawn, bed_cuddle: { ...drawn.sleep, a: awake(drawn.sleep.a), b: awake(drawn.sleep.b) } } : drawn;
 
 /** Where each person stands for a pose, given the anchor. x is to the left of the anchor's front. */
 export function roleSpot(anchor: { x: number; z: number; yaw: number }, r: Pick<RolePose, 'at' | 'yaw'>): { x: number; z: number; yaw: number } {

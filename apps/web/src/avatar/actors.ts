@@ -1,6 +1,8 @@
 import { PAIRS, doing, spotOf, type Hands, type PairId, type Pose, type RolePose } from '@s2t/shared';
 import { get } from '../store';
 import { live, serverNow } from '../world';
+import { bakingHands, busyFor, loading } from '../house/oven';
+import { itemById } from '@s2t/shared';
 import type { Drive } from './Body';
 import { part, restOf, type Spot } from './moment';
 
@@ -35,8 +37,9 @@ export function aim(yaw: number): { look: number; pitch: number } {
   const me = live.me, busy = live.busy.me, p = live.pair, head = live.body.partner?.rig.at('Bip01 Head');
   if (busy === 'cook' || busy === 'wash') return { look: yaw, pitch: -0.6 };
   if (busy === 'work') return { look: yaw, pitch: -0.12 };
+  if (busy === 'load') return { look: yaw, pitch: -0.7 };
   const d = doing(busy || p?.action || '');
-  if (d && d.hands !== 'rest') return { look: yaw, pitch: { rub: -0.6, brush: -0.05, face: 0, keys: -0.78, paint: -0.15, pour: -0.5, fold: -0.5, iron: -0.6, bell: -0.3, read: -0.72, run: 0, curl: -0.1, squat: 0, bench: 0, legs: -0.3, push: -0.05, pull: 0.1, write: 0, stretch: 0.05, look: 0.3, snack: -0.55, stroke: -0.75, feed: -0.95 }[d.hands] };
+  if (d && d.hands !== 'rest') return { look: yaw, pitch: { rub: -0.6, brush: -0.05, face: 0, keys: -0.78, paint: -0.15, pour: -0.5, fold: -0.5, iron: -0.6, bell: -0.3, read: -0.72, run: 0, curl: -0.1, squat: 0, bench: 0, legs: -0.3, push: -0.05, pull: 0.1, write: 0, stretch: 0.05, look: 0.3, snack: -0.55, stroke: -0.75, feed: -0.95, type: -0.1, bake: -0.55, shoes: -0.9 }[d.hands] };
   if (d && p?.action === 'watch') return { look: yaw, pitch: -0.04 };
   if (p?.action === 'give') return { look: yaw, pitch: -0.36 }; // the gift and the face above it
   const beside = p && head && PAIRS[p.action as PairId].where === 'sofa';
@@ -60,6 +63,10 @@ export function handsFor(who: Who): RolePose | null {
   const busy = live.busy[who], pair = live.pair?.action as PairId | undefined, seat = live.seat[who];
   const hands = (contacts: C, more: Partial<RolePose> = {}): RolePose => ({ ...calm, ...more, contacts });
   const down = { palm: [0, -1, 0], curl: 0.25 } as const;
+  const load = itemById(live.things.get(live.carry[who])?.what ?? '');
+  if (load && load.stands !== 'top' && !live.pair) return hands([
+    { hand: 'L', to: 'space', offset: [0.23, 0.86, 0.36], fingers: [-0.1, -0.2, 1], palm: [-1, 0.2, 0], curl: 0.2 },
+    { hand: 'R', to: 'space', offset: [-0.23, 0.86, 0.36], fingers: [0.1, -0.2, 1], palm: [1, 0.2, 0], curl: 0.2 }]);
   if (live.carry[who] && !live.pair) return hands([
     { hand: 'L', to: 'space', offset: [0.13, 1.0, 0.33], fingers: [-0.3, 0, 1], palm: [-0.7, 0.7, 0], curl: 0.35 },
     { hand: 'R', to: 'space', offset: [-0.13, 1.0, 0.33], fingers: [0.3, 0, 1], palm: [0.7, 0.7, 0], curl: 0.35 }]);
@@ -74,6 +81,9 @@ export function handsFor(who: Who): RolePose | null {
   if (busy === 'wash') return hands([
     { hand: 'L', to: 'space', offset: [0.1, 0.99, 0.42], fingers: [-0.6, -0.2, 1], palm: [-0.6, 0.6, 0], curl: 0.4 },
     { hand: 'R', to: 'space', offset: [-0.02 + 0.04 * wave(1.3), 1.03, 0.42 + 0.03 * wave(1.3, 1.57)], fingers: [0.7, -0.1, 1], palm: [0.4, -1, 0], curl: 0.35 }], { spine: [6, 0, 0], neck: [10, 0, 0], head: [12, 0, 0] });
+  if (busy === 'load') { const k = loading(busyFor('load')?.t ?? 0), m = 0.5 + 0.5 * wave(0.6); return hands([
+    { hand: 'L', to: 'space', offset: [0.14, 0.95 - 0.45 * k, 0.4 + 0.1 * k], fingers: [-0.2, -0.4, 1], palm: [-0.7, 0.6, 0], curl: 0.35 },
+    { hand: 'R', to: 'space', offset: [-0.12, 0.95 - (0.32 + 0.18 * m) * k, 0.4 + 0.12 * k], fingers: [0.2, -0.4, 1], palm: [0.7, 0.4, 0], curl: 0.4 }], { crouch: 0.28 * k, spine: [30 * k, 0, 0], neck: [6, 0, 0], head: [8, 0, 0] }); }
   if (busy === 'work') return hands([
     { hand: 'L', to: 'space', offset: [0.13, 0.79 + 0.008 * wave(3.1), 0.0], fingers: [-0.15, -0.1, 1], ...down },
     { hand: 'R', to: 'space', offset: [-0.13, 0.79 + 0.008 * wave(2.7, 1), 0.0], fingers: [0.15, -0.1, 1], ...down }], { spine: [3, 0, 0] });
@@ -113,6 +123,14 @@ function doingHands(kind: Hands, who: Who, hands: (c: C, more?: Partial<RolePose
     case 'feed': return hands([R(-0.1 + 0.05 * wave(0.4), 0.42 + 0.03 * wave(0.8), 0.52, { fingers: [0.2, -0.3, 1], palm: [1, 0, 0], curl: 0.8 }), L(0.2, 0.55, 0.36, { fingers: [-0.2, -0.4, 1], curl: 0.3 })], { crouch: 0.46, spine: [26, 0, 0], neck: [8, 0, 0], head: [8, 0, 0], smile: 0.4 });
     case 'stroke': return hands([R(-0.1, 0.62 + 0.02 * wave(0.6), 0.5 + 0.12 * wave(0.6), { fingers: [0.2, -0.5, 1], curl: 0.15 }), L(0.14, 0.6, 0.46, { fingers: [-0.2, -0.5, 1], curl: 0.2 })], { crouch: 0.42, spine: [24, 0, 0], neck: [6, 0, 0], head: [6, 0, 0], smile: 0.5 });
     case 'snack': return hands([R(-0.08, 1.0 + 0.03 * Math.max(0, wave(0.8)), 0.4), L(0.14, 0.99, 0.38)], bow);
+    case 'type': return hands([L(0.13, 0.79 + 0.008 * wave(3.1), 0, { fingers: [-0.15, -0.1, 1], curl: 0.25 }), R(-0.13 - 0.1 * Math.max(0, wave(0.11)), 0.79 + 0.008 * wave(2.7, 1), 0, { fingers: [0.15, -0.1, 1], curl: 0.25 })], { spine: [2, 0, 0], head: [2 + 3 * wave(0.4), 0, 0], smile: 0.3 });
+    case 'shoes': return hands([L(0.12, 0.2 + 0.02 * wave(1.2), 0.24, { fingers: [-0.5, -0.6, 0.6], curl: 0.45 }), R(-0.1, 0.2 + 0.02 * wave(1.2, 1.5), 0.24, { fingers: [0.5, -0.6, 0.6], curl: 0.45 })], { crouch: 0.48, spine: [34, 0, 0], neck: [6, 0, 0], head: [8, 0, 0] });
+    case 'bake': {
+      const { at, bend, on } = bakingHands(busyFor('bake')?.t ?? 0), stoop = { crouch: 0.32 * bend, spine: [32 * bend, 0, 0], neck: [4, 0, 0], head: [8, 0, 0], smile: 0.35 } as const;
+      if (on === 'none' && !bend) return hands([L(0.12, 0.97, 0.2, { curl: 0.4 }), R(-0.1, 0.99, 0.22, { curl: 0.4 })], { head: [14, 0, 0], neck: [8, 0, 0], smile: 0.4 }); // waiting, looking through the glass
+      if (on === 'handle') return hands([R(at[0], at[1], at[2], { fingers: [0.8, -0.2, 0.6], curl: 0.75 }), L(0.26, 0.72 - 0.1 * bend, 0.24, { curl: 0.3 })], stoop);
+      return hands([L(0.13, at[1], at[2], { fingers: [-0.3, 0, 1], palm: [-0.7, 0.7, 0] }), R(-0.13, at[1], at[2], { fingers: [0.3, 0, 1], palm: [0.7, 0.7, 0] })], stoop);
+    }
     case 'curl': { const k = beat(2.4), m = beat(2.4, 0.5), at = (u: number) => [1.0 + 0.36 * u, 0.12 + 0.24 * Math.sin(Math.PI * Math.min(1, u * 0.8 + 0.1))] as const, [ly, lz] = at(k), [ry, rz] = at(m); return hands([L(0.24, ly, lz, { fingers: [-1, 0, 0.1], palm: [0, 0.4 + k, 1 - k], curl: 0.85 }), R(-0.24, ry, rz, { fingers: [1, 0, 0.1], palm: [0, 0.4 + m, 1 - m], curl: 0.85 })]); }
     case 'squat': {
       if (live.seat[who].endsWith('/spot')) return hands([L(0.24, 1.0 - 0.22 * beat(3), 0.42, { palm: [0, 1, 0], curl: 0.15 }), R(-0.24, 1.0 - 0.22 * beat(3), 0.42, { palm: [0, 1, 0], curl: 0.15 })], { spine: [8, 0, 0] });

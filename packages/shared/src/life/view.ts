@@ -1,3 +1,4 @@
+import type { Choice, Garment } from '../content/looks';
 import type { JobId } from '../work/types';
 import type { Needs } from './health';
 
@@ -6,6 +7,10 @@ export type LifeView = {
   bond: number; level: number; combined: number; coins: number; hearts: number; needs: Needs; health: number; welcome: number;
   partner: { hearts: number; mood: number; health: number } | null;
   work: { job: JobId; today: number; left: number; sessions: number };
-  items: { id: string; item: string; state: 'stored' | 'wrapped' }[];
+  items: { id: string; item: string; state: 'stored' | 'wrapped' | 'placed' }[];
+  /** Clothes they designed or were given, and what they have on. */
+  garments: Garment[]; choice: Choice;
+  /** Meals worth of ingredients on the shelves. */
+  pantry: number;
   ledger: { amount: number; why: string; at: number }[];
 };

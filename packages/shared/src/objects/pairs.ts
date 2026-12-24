@@ -42,6 +42,7 @@ export const PAIRS: Record<PairId, PairAction> = {
   cuddle: p('cuddle', 'Cuddle', '{name} would like to cuddle on the sofa', 'cuddle', 'sofa', 6, 0, { hidden: true }),
   head_on_shoulder: p('head_on_shoulder', 'Rest on a shoulder', '{name} would like to lean on you', 'cuddle', 'sofa', 6, 0, { hidden: true, askerIsB: true }),
   lap_rest: p('lap_rest', 'Lie with head in lap', '{name} would like to rest in your lap', 'cuddle', 'sofa', 6, 0, { hidden: true, askerIsB: true }),
+  bed_cuddle: p('bed_cuddle', 'Cuddle in bed', '{name} made room under the blanket', 'cuddle', 'bed', 6, 0, { hidden: true }),
   sleep: p('sleep', 'Sleep cuddled up', '{name} asks if you are coming to bed', 'sleep', 'bed', 8, 0, { hidden: true }),
   sleep_back: p('sleep_back', 'Sleep back to back', '{name} asks if you are coming to bed', 'sleep', 'bed', 8, 0, { hidden: true }),
   tea: p('tea', 'Tea together', '{name} is making tea for two', 'tea', 'tea', 8, 14, { hidden: true }),

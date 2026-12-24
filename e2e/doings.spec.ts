@@ -7,6 +7,7 @@ const busy = (p: Page) => p.evaluate(() => (window as unknown as { s2t: Live }).
 const lit = (p: Page, id: string) => p.evaluate((i) => (window as unknown as { s2t: Live }).s2t.live.on.get(i), id);
 /** Somewhere to stand in front of an object, a little to one side for the second person. */
 function before(id: string, side = 0): [number, number] {
+  if (id === 'desk_chair_1') return [9.4, 5.7]; // the desk itself is in front of it
   const o = objectById(id)!, a = o.anchors.find((x) => x.pose === 'stand' && !x.inside), [w, , d] = o.model.size;
   const pair = o.anchors.filter((q) => q.pose === 'stand' && !q.inside);
   const [x, , z] = toHouse(o, side && pair.length > 1 ? pair[side < 0 ? 0 : 1]!.at : a && !side ? a.at : [side * Math.min(0.5, w / 2), 0, d / 2 + 0.75]);

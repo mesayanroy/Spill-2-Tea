@@ -8,7 +8,7 @@ import { driveOf, talkOf } from './actors';
 import { useBody } from './useBody';
 
 export function Partner({ effects }: { effects: boolean }) {
-  const partner = useStore((s) => s.partner);
+  const partner = useStore((s) => s.partner), look = useStore((s) => s.looks.partner);
   const body = useBody(partner?.avatar, false);
   const { gl, scene, camera } = useThree(), shown = useRef(false);
   useEffect(() => {
@@ -19,6 +19,7 @@ export function Partner({ effects }: { effects: boolean }) {
     live.body.partner = body; live.bodies.push(body);
     return () => { live.body.partner = null; live.bodies = live.bodies.filter((b) => b !== body); };
   }, [body, gl, scene, camera, effects]);
+  useEffect(() => { body?.wear(look); }, [body, look]);
   useFrame((_, dt) => {
     live.partnerAt = performance.now();
     live.partner = partner ? partnerPose(live.partnerAt) : null;

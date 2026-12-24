@@ -5,11 +5,12 @@ import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useBody } from '../avatar/useBody';
 import { aim, driveOf, held, occasion, talkOf } from '../avatar/actors';
-import { sendMove, wish } from '../net/session';
+import { sendMove, stopAll, wish } from '../net/session';
 import { toggleMute } from '../net/voice';
 import { get, useStore } from '../store';
 import { live, renderInfo, serverNow } from '../world';
 import { colliderBoxes } from './boxes';
+import { mirrorYaw } from './dressing';
 import { axis, bindInput, input } from './input';
 
 const R = 0.24, HALF = 0.6;
@@ -21,7 +22,7 @@ export function Colliders() {
 }
 
 export function Player() {
-  const avatar = useStore((s) => s.avatar);
+  const avatar = useStore((s) => s.draft?.avatar ?? s.avatar), look = useStore((s) => s.draft?.look ?? s.looks.me);
   const body = useBody(avatar, true);
   const { gl, camera } = useThree();
   const { world } = useRapier();
@@ -41,6 +42,7 @@ export function Player() {
     return () => { live.body.me = null; live.bodies = live.bodies.filter((b) => b !== body); };
   }, [body]);
 
+  useEffect(() => { body?.wear(look); }, [body, look]);
   useEffect(() => { gl.info.autoReset = false; }, [gl]);
   useFrame((_, raw) => {
     renderInfo.current = { calls: gl.info.render.calls, triangles: gl.info.render.triangles, geometries: gl.info.memory.geometries, textures: gl.info.memory.textures };
@@ -76,6 +78,7 @@ export function Player() {
       return;
     }
     s.was = false; s.occasion = '';
+    if (get().panel === 'closet') live.me.yaw = live.me.look = mirrorYaw(dt);
     if (live.correct) { me.x = live.correct.x; me.z = live.correct.z; live.correct = null; }
 
     me.look = wrap(me.look - input.dx * 0.0021);
@@ -89,6 +92,9 @@ export function Player() {
       else if (Math.hypot(gx, gz) > 20 && sameFlight(me, goal)) { me.x = goal.x; me.z = goal.z; live.route.shift(); }
       else { me.look = lerpAngle(me.look, Math.atan2(gx, gz), k(14)); a.z = Math.cos(wrap(Math.atan2(gx, gz) - me.look)) > 0.9 ? 1 : 0; a.x = 0; a.hurry = true; }
     }
+
+    // Walking away from the pet ends the stroking, like getting up ends sitting.
+    if (live.busy.me && (a.x || a.z) && performance.now() - s.stood > 600) { s.stood = performance.now(); stopAll(); }
 
     // Forward is (sin look, cos look); right is a quarter turn clockwise from above.
     const f = [Math.sin(me.look), Math.cos(me.look)] as const, r = [-Math.cos(me.look), Math.sin(me.look)] as const;

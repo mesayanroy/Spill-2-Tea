@@ -117,6 +117,21 @@ describe('love and money', () => {
     await expect(life.washed(h, b, [m], true)).rejects.toThrow('nothing_to_wash');
     expect(await life.things(h)).toEqual([]);
   });
+  it('a full pantry pays for the next meals, and a car waits outside', async () => {
+    const { a, b, h } = await couple();
+    await life.stock(h, a, 'one');
+    await life.stock(h, a, 'one'); // the same press twice
+    expect((await life.view(h, b)).pantry).toBe(5);
+    const before = (await life.view(h, a)).coins;
+    await life.cooked(h, 'dal', [a], 1, 'm1');
+    expect(await life.view(h, a)).toMatchObject({ pantry: 4, coins: before });
+    await db.sql('update wallets set coins = coins + 20000 where member_id = $1', [a]);
+    await db.sql(`insert into ledger (member_id, home_id, amount, why, key, day) select $1, $2, 20000, 'test', 'gift', '2026-06-01'`, [a, h]);
+    expect(await life.buy(h, a, 'small_car', 'car')).toBeTruthy();
+    await expect(life.buy(h, a, 'small_car', 'car2')).rejects.toThrow('one_car');
+    expect((await life.things(h)).find((t) => t.what === 'small_car')).toMatchObject({ place: 'floor', spot: { y: 0 } });
+    expect(await life.buy(h, a, 'roses', 'r')).toBeNull();
+  });
   it('neglect waits a day, spares the caring partner, and welcomes back', async () => {
     const { a, b, h } = await couple();
     await life.care(h, 'hug', a, { together: true, key: 'x' });

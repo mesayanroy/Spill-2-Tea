@@ -1,8 +1,10 @@
-import { floorY, lerpAngle, type RolePose, type Vec3 } from '@s2t/shared';
+import { floorY, lerpAngle, type Look, type RolePose, type Vec3 } from '@s2t/shared';
 import { AvatarAnimator, clipInfo, clipSkeletonFor, clipSetUrl, loadAvatar, loadClipSet, type Avatar, type ClipSet } from 'rocketbox-threejs';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { Jewels } from './jewels';
+import { Wardrobe } from './look';
 import { Rig, vec, type HandSide } from './rig';
 
 /** First-person camera sees layer 0. Mirrors also see layer 1, where your own head lives. */
@@ -41,6 +43,8 @@ export class Body {
   /** Height of the eyes above the floor when standing. */
   readonly eyeHeight: number;
   readonly rig: Rig;
+  private jewels: Jewels;
+  private worn = '';
   /** Where the feet are, or would be. */
   at = { x: 0, z: 0, yaw: 0 };
   private anim: AvatarAnimator;
@@ -61,13 +65,14 @@ export class Body {
 
   static async load(id: string, own: boolean, signal?: AbortSignal): Promise<Body> {
     const avatar = await loadAvatar({ id, lod: 'mid', baseUrl: BASE }, { signal, castShadow: true, receiveShadow: true });
-    const clips = await loadClipSet(clipSetUrl(clipSkeletonFor(avatar) ?? 'female', BASE));
-    return new Body(avatar, clips, own);
+    const [clips, wardrobe] = await Promise.all([loadClipSet(clipSetUrl(clipSkeletonFor(avatar) ?? 'female', BASE)), Wardrobe.load(id, avatar.skinnedMeshes)]);
+    return new Body(avatar, clips, wardrobe, own);
   }
 
-  private constructor(readonly avatar: Avatar, private clips: ClipSet, own: boolean) {
+  private constructor(readonly avatar: Avatar, private clips: ClipSet, private wardrobe: Wardrobe, own: boolean) {
     this.root.add(avatar.scene);
     this.rig = new Rig(this.root);
+    this.jewels = new Jewels(this.rig, avatar.skinnedMeshes, own ? HEAD_LAYER : 0);
     const head = this.rig.bone('Bip01 Head');
     this.anim = new AvatarAnimator(avatar, { inPlace: true, fade: 0.28 });
     this.play('idle', 0);
@@ -82,6 +87,14 @@ export class Body {
       ball.position.set(0.09, 0.02, 0); // Biped bones point along x
       head.add(ball);
     }
+  }
+
+  /** Clothes, hair, make-up and what sits on the body. Cheap to call again with the same look. */
+  wear(look: Look): void {
+    const key = JSON.stringify(look);
+    if (key === this.worn) return;
+    this.worn = key;
+    this.wardrobe.wear(look); this.jewels.wear(look.worn);
   }
 
   /** Between the eyes, in the world. */

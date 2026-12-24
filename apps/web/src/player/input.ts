@@ -1,5 +1,6 @@
 import { get, set } from '../store';
 import { stopAll, wish } from '../net/session';
+import { aiming } from '../house/Things';
 import { look, withPartner, type Choice, type Focus } from './focus';
 
 const keys = new Set<string>();
@@ -42,6 +43,7 @@ export function bindInput(canvas: HTMLElement, onMute: () => void): () => void {
     keys.add(e.code);
     if (e.code === 'KeyT') { e.preventDefault(); keys.clear(); document.exitPointerLock(); set({ chatOpen: true, unread: 0 }); }
     if (e.code === 'KeyC' && s.pet) { e.preventDefault(); keys.clear(); set({ commanding: true }); }
+    if (e.code === 'KeyR') aiming.turn++;
     if (e.code === 'KeyV') onMute();
     if (e.code === 'KeyH') set({ help: !s.help });
     if (e.code === 'KeyB') { document.exitPointerLock(); keys.clear(); set({ panel: 'bag' }); }

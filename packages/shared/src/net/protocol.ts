@@ -1,3 +1,4 @@
+import { Choice, Design } from '../content/looks';
 import { z } from 'zod';
 import type { PetCard } from '../pet/pet';
 
@@ -42,9 +43,13 @@ export type PlayerView = {
   seat: string;
   /** Thing in their hands, or empty. */
   carry: string; busy: string;
+  /** A `Look`, as text. */
+  outfit: string;
 };
 /** A gift or a dish somewhere in the house. `place` is an object id, or empty while someone carries it. */
-export type ThingView = { kind: 'gift' | 'dish'; place: string; by: string; to: string; dirty: boolean };
+export type ThingKind = 'gift' | 'dish' | 'note' | 'item';
+/** `what` is the recipe or the shop item. `spot` is set for things that stand on the floor or hang on a wall. */
+export type ThingView = { kind: ThingKind; what: string; place: string; by: string; to: string; dirty: boolean; spot: { x: number; y: number; z: number; yaw: number } | null };
 /** The shared moment of two people. Times are the server's clock in milliseconds. */
 export type PairView = {
   id: string; action: string; a: string; b: string; object: string; x: number; z: number; yaw: number;
@@ -68,6 +73,17 @@ export const Wish = {
   answer: z.object({ id, yes: z.boolean() }),
   take: z.object({ thing: id }),
   open: z.object({ thing: id }),
+  /** Leaves a few words at an object, for the other to find. */
+  note: z.object({ object: id, text: z.string().trim().min(1).max(500) }),
+  read: z.object({ thing: id }),
+  /** Takes something of one's own from the shelves. */
+  fetch: z.object({ owned: id }),
+  /** Puts what one carries on the floor or on a wall. */
+  set_down: z.object({ x: coord, z: coord, yaw: z.number().finite().min(-10).max(10) }),
+  cook: z.object({ recipe: id, together: z.boolean() }),
+  wear: Choice,
+  /** Has a garment made, for oneself or as a present for the other. */
+  design: Design,
   buy: z.object({ item: id, key: id }),
   wrap: z.object({ owned: id, card: z.string().trim().max(200) }),
   react: z.object({ kind: z.enum(['gift', 'meal']), id, reaction: z.enum(['loved', 'nice', 'not_for_me']) }),
@@ -86,6 +102,7 @@ export type PetNews = PetCard | null;
 export type Doorstep = { code: string | null; asking: { id: string; name: string; avatar: string } | null };
 export type Asked = { id: string; action: string; text: string; until: number };
 export type WorkResult = { pay: number; quality: number; notes: { title: string; score: number; why: string }[] };
+export type NoteRead = { from: string; mine: boolean; text: string; at: number };
 export type Unwrapped = { gift: string; from: string; item: string; card: string };
 
 export const WALK_SPEED = 1.35;

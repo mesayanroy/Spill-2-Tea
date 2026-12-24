@@ -25,6 +25,7 @@ Licence text: `docs/licences/LICENSE-ROCKETBOX.md`. Adults only.
 | avatars/Male_Adult_12.mid.glb and thumbs/Male_Adult_12.webp | Rocketbox | Microsoft | MIT | https://github.com/ch-bas/rocketbox-threejs/releases/tag/v0.2.1 |
 | avatars/Male_Adult_13.mid.glb and thumbs/Male_Adult_13.webp | Rocketbox | Microsoft | MIT | https://github.com/ch-bas/rocketbox-threejs/releases/tag/v0.2.1 |
 | avatars/Male_Adult_15.mid.glb and thumbs/Male_Adult_15.webp | Rocketbox | Microsoft | MIT | https://github.com/ch-bas/rocketbox-threejs/releases/tag/v0.2.1 |
+| avatars/masks/* | Colour regions painted from the avatar textures by scripts/masks.ts | this project, from Microsoft Rocketbox | MIT | https://github.com/ch-bas/rocketbox-threejs/releases/tag/v0.2.1 |
 | avatars/rocketbox-anims-female.glb | Rocketbox | Microsoft | MIT | https://github.com/ch-bas/rocketbox-threejs/releases/tag/v0.2.1 |
 | avatars/rocketbox-anims-male.glb | Rocketbox | Microsoft | MIT | https://github.com/ch-bas/rocketbox-threejs/releases/tag/v0.2.1 |
 | avatars/dance-female.glb | Rocketbox dance clips, converted by codepawl | Microsoft | MIT | https://huggingface.co/datasets/codepawl/rocketbox-motions-glb |

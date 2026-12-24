@@ -1,9 +1,9 @@
 import { Room, type Client, type Deferred } from '@colyseus/core';
 import { schema, t, type SchemaType } from '@colyseus/schema';
 import {
-  ASK_RANGE, ASK_SECONDS, CODE_REPLACED, ChatMsg, EXIT_SEC, HURRY_SPEED, LOW_MOOD, MOODS, MoveMsg, OBJECTS, PAIRS, POSES, REACH, RECIPES, RECONNECT_SECONDS, VERBS, Wish,
+  ASK_RANGE, ASK_SECONDS, CODE_REPLACED, ChatMsg, EXIT_SEC, HURRY_SPEED, LOW_MOOD, MOODS, MoveMsg, OBJECTS, PAIRS, POSES, REACH, RECIPES, STOVE, DRIVE, HANG, itemById, misplaced, spotPrint, RECONNECT_SECONDS, VERBS, Wish,
   COATS, DOINGS, MAX_RULES, doing, freeNear, isPair, parse, mealQuality, moveAllowed, objectById, reach, roleSpot, roomAt, spotOf, standingPlace, toHouse,
-  type Asked, type ChatLine, type DoingId, type Doorstep, type HouseObject, type PairId, type PairView, type Event as PetEvent, type PetCard, type PetNeeds, type PetSays, type VerbId, type WishName, type WishOf,
+  type Asked, type ChatLine, type DoingId, type Doorstep, type FloorSpot, type HouseObject, type NoteRead, type PairId, type ThingKind, type PairView, type Event as PetEvent, type PetCard, type PetNeeds, type PetSays, type VerbId, type WishName, type WishOf,
 } from '@s2t/shared';
 import { randomUUID } from 'node:crypto';
 import type { Accounts } from './accounts';
@@ -18,10 +18,12 @@ export const Player = schema({
   /** Sender's clock for the last move, in milliseconds. */
   t: t.number().default(0),
   online: t.boolean().default(true),
-  seat: t.string().default(''), carry: t.string().default(''), busy: t.string().default(''),
+  seat: t.string().default(''), carry: t.string().default(''), busy: t.string().default(''), outfit: t.string().default(''),
 }, 'Player');
 export type Player = SchemaType<typeof Player>;
-export const Thing = schema({ kind: t.string().default('gift'), place: t.string().default(''), by: t.string().default(''), to: t.string().default(''), dirty: t.boolean().default(false) }, 'Thing');
+export const Thing = schema({ kind: t.string().default('gift'), what: t.string().default(''), place: t.string().default(''), by: t.string().default(''), to: t.string().default(''), dirty: t.boolean().default(false),
+  /** Only for things on the floor or on a wall, where `place` is "floor". */
+  x: t.number().default(0), y: t.number().default(0), z: t.number().default(0), yaw: t.number().default(0) }, 'Thing');
 export type Thing = SchemaType<typeof Thing>;
 /** The pet as both see it. Its needs and tricks go by message, since they change slowly. */
 export const PetState = schema({
@@ -137,10 +139,10 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
       ask: (me, p, m) => { this.ask(me, p, m.action, m.object ?? ''); },
       answer: (me, _p, m) => this.answer(me, m.id, m.yes),
       take: (_me, p, m) => {
-        const x = this.state.things.get(m.thing), o = objectById(x?.place ?? '');
-        if (!x || !o || p.carry || x.dirty || reach(o, p.x, p.z) > REACH) return;
+        const x = this.state.things.get(m.thing);
+        if (!x?.place || x.kind === 'note' || p.carry || p.busy || p.seat || x.dirty || itemById(x.what)?.stands === 'drive' || !this.near(p, x)) return;
         x.place = ''; p.carry = m.thing;
-        return HomeRoom.life.place(this.homeId, x.kind === 'gift' ? 'gift' : 'meal', m.thing, null);
+        return HomeRoom.life.place(this.homeId, x.kind as ThingKind, m.thing, null);
       },
       open: async (me, p, m, client) => {
         const x = this.state.things.get(m.thing), o = objectById(x?.place ?? '');
@@ -151,16 +153,67 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
         this.toPartner(me, 'gift_opened', { item: got.item });
         await this.tellAll();
       },
+      note: async (me, p, m) => {
+        const o = objectById(m.object);
+        if (!o?.verbs.includes('note') || reach(o, p.x, p.z) > REACH || roomAt(p.x, p.z) !== o.room) return;
+        const id = await HomeRoom.life.note(this.homeId, me, m.text, o.id, false);
+        this.putThing(id, { kind: 'note', what: '', place: o.id, by: me, to: this.partnerOf(me), dirty: false });
+        await this.tellAll();
+      },
+      read: async (me, p, m, client) => {
+        const x = this.state.things.get(m.thing);
+        if (x?.kind !== 'note' || !this.near(p, x)) return;
+        client.send('note_read', await HomeRoom.life.readNote(this.homeId, me, m.thing) satisfies NoteRead);
+        this.state.things.delete(m.thing);
+        await this.tell(client);
+      },
+      fetch: async (me, p, m) => {
+        if (!OBJECTS.some((o) => o.verbs.includes('store') && o.room === roomAt(p.x, p.z) && reach(o, p.x, p.z) <= REACH + 0.4)) return;
+        if (p.carry) throw new Refused('hands_full');
+        const what = await HomeRoom.life.fetch(this.homeId, me, m.owned);
+        this.putThing(m.owned, { kind: 'item', what, place: '', by: me, to: '', dirty: false });
+        p.carry = m.owned;
+        await this.tellAll();
+      },
+      set_down: async (_me, p, m) => {
+        const x = this.state.things.get(p.carry), item = itemById(x?.what ?? '');
+        if (!x || x.kind !== 'item' || !item) return;
+        const spot = { x: m.x, y: item.stands === 'wall' ? HANG : 0, z: m.z, yaw: Math.round(m.yaw / (Math.PI / 2)) * (Math.PI / 2) }, id = p.carry;
+        const others = [...this.state.things.values()].flatMap((o) => { const i = itemById(o.what); return o.kind === 'item' && o.place === 'floor' && i ? [{ item: i, spot: { x: o.x, y: o.y, z: o.z, yaw: o.yaw } }] : []; });
+        if (Math.hypot(spot.x - p.x, spot.z - p.z) > 5 || roomAt(spot.x, spot.z) !== roomAt(p.x, p.z) || misplaced(item, spot, others)) throw new Refused('not_there');
+        const f = spotPrint(item, spot);
+        if (item.stands === 'floor' && item.shape !== 'rug' && [...this.state.players.values()].some((q) => q.online && q.x > f.x0 - 0.25 && q.x < f.x1 + 0.25 && q.z > f.z0 - 0.25 && q.z < f.z1 + 0.25)) throw new Refused('not_there');
+        Object.assign(x, spot, { place: 'floor' }); p.carry = '';
+        await HomeRoom.life.setDown(this.homeId, id, spot);
+      },
+      cook: (me, p, m) => {
+        const recipe = STOVE.find((r) => r.id === m.recipe);
+        if (!recipe) return;
+        this.wanted = recipe.id;
+        if (m.together) this.ask(me, p, 'cook', 'stove'); else return this.use(me, p, 'stove', 'cook');
+      },
+      wear: async (me, _p, m) => {
+        await HomeRoom.life.wear(this.homeId, me, m);
+        await this.dress(me);
+        await this.tellAll();
+      },
+      design: async (me, _p, m) => {
+        await HomeRoom.life.design(this.homeId, me, m, randomUUID());
+        if (m.partner) this.toPartner(me, 'garment', { name: m.name });
+        await this.tellAll();
+      },
       buy: async (me, p, m) => {
         if (roomAt(p.x, p.z) !== 'inventory') throw new Refused('go_to_shop');
-        await HomeRoom.life.buy(this.homeId, me, m.item, m.key);
+        const parked = await HomeRoom.life.buy(this.homeId, me, m.item, m.key);
+        if (parked) this.putThing(parked, { kind: 'item', what: m.item, place: 'floor', by: me, to: '', dirty: false, spot: DRIVE });
         await this.tellAll();
       },
       wrap: async (me, p, m) => {
         if (p.carry) throw new Refused('hands_full');
         const gift = await HomeRoom.life.wrap(this.homeId, me, m.owned, m.card);
-        this.putThing(gift, { kind: 'gift', place: '', by: me, to: this.partnerOf(me), dirty: false });
+        this.putThing(gift, { kind: 'gift', what: '', place: '', by: me, to: this.partnerOf(me), dirty: false });
         p.carry = gift;
+        await this.dress(me);
         await this.tellAll();
       },
       react: async (me, _p, m) => { await HomeRoom.life.react(this.homeId, me, m.kind, m.id, m.reaction); this.toPartner(me, 'reaction', { kind: m.kind, reaction: m.reaction }); await this.tellAll(); },
@@ -177,6 +230,19 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
     };
   }
 
+  /** Close enough to touch it, wherever it stands. */
+  private near(p: Player, x: Thing): boolean {
+    const o = objectById(x.place);
+    if (o) return reach(o, p.x, p.z) <= REACH;
+    const size = itemById(x.what)?.size ?? [0, 0, 0];
+    return x.place === 'floor' && Math.hypot(x.x - p.x, x.z - p.z) <= REACH + Math.max(size[0], size[2]) / 2;
+  }
+  private wanted = STOVE[0]!.id;
+  private async dress(id: string) {
+    const p = this.state.players.get(id), { avatar, look } = await HomeRoom.life.look(id);
+    if (p) { p.avatar = avatar; p.outfit = JSON.stringify(look); }
+  }
+
   private async flip(id: string, on: boolean) {
     if (this.state.on.get(id) === on) return;
     this.state.on.set(id, on);
@@ -190,6 +256,11 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
       if (p.carry) throw new Refused('hands_full');
       if (d.pet) { if (!this.pet) throw new Refused('no_pet'); this.brain?.visit(o.id); }
       if (verb === 'watch') await this.flip('tv', true);
+      if (verb === 'bake') {
+        if (this.state.cook.recipe || this.taken('stove/bake')) throw new Refused('taken');
+        this.alone(p, o.id, verb, d.seconds, async () => { const cake = await HomeRoom.life.cooked(this.homeId, 'lemon_cake', [me], 1.1, randomUUID()); this.putThing(cake, { kind: 'dish', what: 'lemon_cake', place: '', by: me, to: '', dirty: false }); if (p.carry) await this.lay(cake, 'counter_mid'); else p.carry = cake; });
+        return;
+      }
       this.alone(p, o.id, verb, d.seconds, async () => { await HomeRoom.life.feel(this.homeId, me, d.needs); if (d.pet) { await this.tend(d.pet); if (d.pet.food) this.brain?.obey([{ do: 'eat', times: 1 }], me); } });
       return;
     }
@@ -208,14 +279,14 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
       }
       case 'put_down': {
         const x = this.state.things.get(p.carry);
-        if (!x) return;
+        if (!x || (x.kind === 'item' && itemById(x.what)?.stands !== 'top')) return;
         if (this.thingsOn(o.id).length >= SURFACE_ROOM) throw new Refused('no_room');
         const thing = p.carry;
         x.place = o.id; p.carry = '';
-        await HomeRoom.life.place(this.homeId, x.kind === 'gift' ? 'gift' : 'meal', thing, o.id);
+        await HomeRoom.life.place(this.homeId, x.kind as ThingKind, thing, o.id);
         break;
       }
-      case 'cook': if (this.state.cook.recipe || this.taken('stove/stir') || this.taken('stove/chop')) throw new Refused('taken'); this.startCook(me, null); break;
+      case 'cook': if (this.state.cook.recipe || objectById('stove')!.anchors.some((a) => this.taken(`stove/${a.id}`))) throw new Refused('taken'); this.startCook(me, null); break;
       case 'tea': this.alone(p, 'tea_counter', 'tea', 6, async () => { await HomeRoom.life.feel(this.homeId, me, { mood: 3 }); }); break;
       case 'wash': {
         const dirty = [...this.state.things.entries()].filter(([, x]) => x.dirty).map(([id]) => id);
@@ -235,6 +306,27 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
         this.alone(p, null, 'eat', 7, async () => { await this.finishMeal(meal, [me]); });
         break;
       }
+      case 'store': {
+        const id = p.carry, x = this.state.things.get(id);
+        if (x?.kind !== 'item') return;
+        p.carry = '';
+        this.state.things.delete(id);
+        await HomeRoom.life.store(this.homeId, id);
+        await this.tellAll();
+        break;
+      }
+      case 'stock': await HomeRoom.life.stock(this.homeId, me, randomUUID()); await this.tellAll(); break;
+      case 'load': {
+        const dirty = [...this.state.things.entries()].filter(([, x]) => x.dirty).map(([id]) => id);
+        if (!dirty.length) throw new Refused('nothing_to_wash');
+        this.alone(p, o.id, 'load', 5, async () => {
+          for (const id of dirty) this.state.things.delete(id);
+          this.state.on.set(o.id, true); // it hums for a minute, then it is done
+          this.clock.setTimeout(() => { this.state.on.set(o.id, false); }, 60_000);
+          await HomeRoom.life.washed(this.homeId, me, dirty, this.others(me).length > 0);
+        });
+        break;
+      }
       default: break;
     }
   }
@@ -242,7 +334,7 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
   private alone(p: Player, station: string | null, busy: string, seconds: number, done: () => Promise<void>) {
     const stays = !!station && p.seat.startsWith(`${station}/`); // already sitting there, so stay sitting
     if (station) {
-      const spot = p.seat.startsWith(`${station}/`) ? p.seat : objectById(station)!.anchors.map((a) => `${station}/${a.id}`).find((s) => !this.taken(s));
+      const spot = p.seat.startsWith(`${station}/`) ? p.seat : objectById(station)!.anchors.map((a) => `${station}/${a.id}`).sort((a, b) => Number(b.endsWith(`/${busy}`)) - Number(a.endsWith(`/${busy}`))).find((s) => !this.taken(s));
       if (!spot) throw new Refused('taken');
       this.takeSeat(p, spot);
     }
@@ -500,7 +592,7 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
 
   private startCook(a: string, b: string | null) {
     const c = this.state.cook, now = Date.now();
-    Object.assign(c, { recipe: RECIPES[0]!.id, step: 0, stepAt: now + 1500, chop: b ?? a, stir: a });
+    Object.assign(c, { recipe: this.wanted, step: 0, stepAt: now + 1500, chop: b ?? a, stir: a });
     this.scores = [];
     this.takeSeat(this.state.players.get(a)!, b ? 'stove/stir' : 'stove/chop');
     this.state.players.get(a)!.busy = 'cook';
@@ -521,7 +613,7 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
     this.endCook();
     const meal = await HomeRoom.life.cooked(this.homeId, r.id, cooks, mealQuality(this.scores), randomUUID());
     this.petNotices('food is ready', cooks[0]!);
-    this.putThing(meal, { kind: 'dish', place: '', by: cooks[0]!, to: '', dirty: false });
+    this.putThing(meal, { kind: 'dish', what: r.id, place: '', by: cooks[0]!, to: '', dirty: false });
     const p = this.state.players.get(cooks[0]!);
     if (p && !p.carry) p.carry = meal; else await this.lay(meal, 'counter_mid');
     await this.tellAll();
@@ -582,16 +674,16 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
     if (w.state === 'home') this.broadcast('door', { code: w.code, asking: w.asking } satisfies Doorstep);
   }
   private greeted = new Set<string>();
-  private putThing(id: string, x: { kind: string; place: string; by: string; to: string; dirty: boolean }) {
+  private putThing(id: string, x: { kind: ThingKind; what: string; place: string; by: string; to: string; dirty: boolean; spot?: FloorSpot | null }) {
     const s = new Thing();
-    Object.assign(s, { kind: x.kind, place: x.place, by: x.by, to: x.to, dirty: x.dirty });
+    Object.assign(s, { kind: x.kind, what: x.what, ...(x.spot ?? {}), place: x.place, by: x.by, to: x.to, dirty: x.dirty });
     this.state.things.set(id, s);
   }
   private async lay(id: string, where: string) {
     const x = this.state.things.get(id);
     if (!x) return;
     x.place = where;
-    await HomeRoom.life.place(this.homeId, x.kind === 'gift' ? 'gift' : 'meal', id, where);
+    await HomeRoom.life.place(this.homeId, x.kind as ThingKind, id, where);
   }
 
   private async minute() {
@@ -636,7 +728,8 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
     }
     for (const other of this.state.players.keys()) if (other !== id) { this.partnerId.set(id, other); this.partnerId.set(other, id); }
     if (!p.online || this.clients.length === 1 || !this.greeted.has(id)) { this.greeted.add(id); this.brain?.sees(id); this.petNotices('partner enters', id); }
-    p.name = auth.name; p.avatar = auth.avatar; p.online = true;
+    p.name = auth.name; p.online = true;
+    await this.dress(id);
     this.lastMove.set(client.sessionId, Date.now());
   }
 

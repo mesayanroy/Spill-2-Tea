@@ -1,9 +1,10 @@
 import {
-  CARE, COINS_START, PET_START, changePet, petThrough, DAILY_COST, NEEDS_START, PAID_SESSIONS_PER_DAY, PAIR_COINS_PER_DAY, TASKS_PER_SESSION,
+  CARE, COINS_START, DRIVE, PANTRY, PET_START, changePet, petThrough, DAILY_COST, NEEDS_START, PAID_SESSIONS_PER_DAY, PAIR_COINS_PER_DAY, TASKS_PER_SESSION,
   bondGain, change, daysBetween, health, heartsFor, houseDay, itemById, levelFor, liveThrough, neglectBond, neglectCoins, neglectHearts,
   pairCoins, pay, promotion, reactionEffect, recipeById, withinDay,
-  type CareId, type JobId, type LifeView, type Needs, type NeedsChange, type PetCard, type PetNeeds, type Reaction, type TaskView,
+  type CareId, type JobId, type LifeView, type Needs, type FloorSpot, type NeedsChange, type PetCard, type ThingKind, type PetNeeds, type Reaction, type TaskView,
 } from '@s2t/shared';
+import { FACE_START, TAILOR, resolveLook, type Choice, type Garment, type Look, type WishOf } from '@s2t/shared';
 import { TASKS, grade, shuffle, viewOf, workQuality } from '@s2t/shared/work';
 import type { Db, Sql } from './db';
 
@@ -142,24 +143,29 @@ export class Life {
       const day = houseDay(this.now(), h.tz);
       const [work] = await sql<{ today: number; ever: number; job: string }>(`select (select count(*)::int from work_sessions where member_id = $1 and day = $2 and pay is not null) as today,
         (select count(*)::int from work_sessions where member_id = $1 and pay is not null) as ever, (select job from profiles where id = $1) as job`, [member, day]);
-      const items = await sql<{ id: string; item: string; state: 'stored' | 'wrapped' }>('select id, item, state from owned_items where owner_id = $1 order by at', [member]);
+      const items = await sql<{ id: string; item: string; state: 'stored' | 'wrapped' | 'placed' }>('select id, item, state from owned_items where owner_id = $1 order by at', [member]);
+      const [p] = await sql<{ meals: number }>('select meals from pantry where home_id = $1', [home]);
       const last = await sql<{ amount: number; why: string; at: Date }>('select amount, why, at from ledger where member_id = $1 order by id desc limit 12', [member]);
       const combined = h.members.reduce((s, m) => s + m.hearts, 0), needs = ({ energy, food, hygiene, fitness, mood }: Needs): Needs => ({ energy, food, hygiene, fitness, mood });
       return {
         bond: h.bond, level: levelFor(combined), combined: Math.floor(combined), coins: me.coins, hearts: Math.floor(me.hearts), needs: needs(me), health: health(me), welcome: me.welcome,
         partner: you ? { hearts: Math.floor(you.hearts), mood: you.mood, health: health(you) } : null,
-        work: { job: work!.job as JobId, today: work!.today, left: Math.max(0, PAID_SESSIONS_PER_DAY - work!.today), sessions: work!.ever }, items,
+        work: { job: work!.job as JobId, today: work!.today, left: Math.max(0, PAID_SESSIONS_PER_DAY - work!.today), sessions: work!.ever }, items, pantry: p?.meals ?? 0, ...(await this.closet(sql, member)),
         ledger: last.map((l) => ({ amount: l.amount, why: l.why, at: l.at.getTime() })),
       };
     });
   }
 
-  buy(home: string, member: string, itemId: string, key: string): Promise<void> {
+  /** Returns the id of something that went straight to its place outside, instead of to the shelves. */
+  buy(home: string, member: string, itemId: string, key: string): Promise<string | null> {
     const item = itemById(itemId);
     if (!item) return Promise.reject(new Refused('no_such_item'));
     return this.change(home, async (sql, h) => {
-      if (await this.book(sql, h, this.who(h, member), -item.price, `bought ${item.name}`, `buy:${key}`))
-        await sql('insert into owned_items (home_id, owner_id, item) values ($1, $2, $3)', [home, member, item.id]);
+      const parks = item.stands === 'drive';
+      if (parks && (await sql('select 1 from owned_items where home_id = $1 and item = $2', [home, item.id])).length) refuse('one_car');
+      if (!(await this.book(sql, h, this.who(h, member), -item.price, `bought ${item.name}`, `buy:${key}`))) return null;
+      const [o] = await sql<{ id: string }>('insert into owned_items (home_id, owner_id, item, state, place, spot) values ($1, $2, $3, $4, $5, $6) returning id', [home, member, item.id, parks ? 'placed' : 'stored', parks ? 'floor' : null, parks ? JSON.stringify(DRIVE) : null]);
+      return parks ? o!.id : null;
     });
   }
 
@@ -234,7 +240,8 @@ export class Life {
     const recipe = recipeById(recipeId);
     if (!recipe) return Promise.reject(new Refused('no_such_recipe'));
     return this.change(home, async (sql, h) => {
-      const me = this.who(h, cooks[0]!), cost = Math.min(me.coins, recipe.ration); // nobody goes hungry for lack of coins
+      const shelf = await sql('update pantry set meals = meals - 1 where home_id = $1 and meals > 0 returning meals', [home]);
+      const me = this.who(h, cooks[0]!), cost = shelf.length ? 0 : Math.min(me.coins, recipe.ration); // nobody goes hungry for lack of coins
       if (cost > 0) await this.book(sql, h, me, -cost, 'ration', `ration:${key}`);
       const [m] = await sql<{ id: string }>('insert into meals (home_id, recipe, quality, cooks, at) values ($1,$2,$3,$4,$5) returning id', [home, recipe.id, Math.min(1.5, Math.max(0.5, quality)), cooks, new Date(this.now())]);
       if (cooks.length === 2) await this.careFor(sql, h, 'cook', cooks[0]!, { together: true, key: `cook:${key}` });
@@ -260,6 +267,72 @@ export class Life {
       const done = await sql(`update meals set state = 'washed', place = null where id = any($1) and home_id = $2 and state = 'eaten' returning id`, [meals, home]);
       if (!done.length) refuse('nothing_to_wash');
       if (h.members.length === 2) await this.careFor(sql, h, 'chore', member, { together, key: `wash:${meals[0]}` });
+    });
+  }
+
+  /** Fills the shelves in the store room, so that cooking costs nothing for a while. */
+  stock(home: string, member: string, key: string): Promise<void> {
+    return this.change(home, async (sql, h) => {
+      const [p] = await sql<{ meals: number }>('select meals from pantry where home_id = $1', [home]);
+      if ((p?.meals ?? 0) + PANTRY.meals > PANTRY.most) refuse('shelves_full');
+      if (await this.book(sql, h, this.who(h, member), -PANTRY.price, 'ration', `stock:${key}`))
+        await sql('insert into pantry (home_id, meals) values ($1, $2) on conflict (home_id) do update set meals = pantry.meals + excluded.meals', [home, PANTRY.meals]);
+    });
+  }
+  /** A few words left somewhere. The first one of the day counts most, as with everything. */
+  note(home: string, member: string, text: string, place: string, together: boolean): Promise<string> {
+    return this.change(home, async (sql, h) => {
+      const [open] = await sql<{ n: number }>('select count(*)::int as n from notes where home_id = $1 and place is not null', [home]);
+      if (open!.n >= 24) refuse('enough_notes');
+      const [n] = await sql<{ id: string }>('insert into notes (home_id, from_id, text, place, at) values ($1,$2,$3,$4,$5) returning id', [home, member, text, place, new Date(this.now())]);
+      if (h.members.length === 2) await this.careFor(sql, h, 'note', member, { together, key: `note:${n!.id}` });
+      return n!.id;
+    });
+  }
+  /** Read by the one it was for, a note is kept in the box and leaves the wall. The writer may take it back. */
+  readNote(home: string, member: string, id: string): Promise<{ from: string; mine: boolean; text: string; at: number }> {
+    return this.change(home, async (sql, h) => {
+      const [n] = await sql<{ from_id: string; text: string; at: Date }>('update notes set place = null, read_at = $3 where id = $1 and home_id = $2 returning from_id, text, at', [id, home, new Date(this.now())]);
+      if (!n) return refuse('gone');
+      const mine = n.from_id === member;
+      if (mine) await sql('delete from notes where id = $1', [id]); else await this.saveNeeds(sql, this.who(h, member), { mood: 5 });
+      return { from: this.who(h, n.from_id).name, mine, text: n.text, at: n.at.getTime() };
+    });
+  }
+  /** Takes something of one's own out of store, into the hands. */
+  async fetch(home: string, member: string, owned: string): Promise<string> {
+    const [o] = await this.db.sql<{ item: string }>(`update owned_items set state = 'placed', place = null, spot = null where id = $1 and home_id = $2 and owner_id = $3 and state = 'stored' returning item`, [owned, home, member]);
+    return o ? o.item : refuse('not_yours');
+  }
+  /** Back into store, where it belongs to whoever owned it. */
+  async store(home: string, owned: string) { await this.db.sql(`update owned_items set state = 'stored', place = null, spot = null where id = $1 and home_id = $2 and state = 'placed'`, [owned, home]); }
+  async setDown(home: string, owned: string, spot: FloorSpot) { await this.db.sql(`update owned_items set place = 'floor', spot = $3 where id = $1 and home_id = $2 and state = 'placed'`, [owned, home, JSON.stringify(spot)]); }
+
+  /** Their clothes, and what they last chose to wear. */
+  private async closet(sql: Sql, member: string): Promise<{ garments: Garment[]; choice: Choice }> {
+    const garments = await sql<Garment>('select g.id, g.name, g.region, g.base, g.second, g.pattern, p.name as by from garments g join profiles p on p.id = g.by_id where g.owner_id = $1 order by g.at', [member]);
+    const [l] = await sql<{ avatar: string; choice: Choice | null }>('select p.avatar, l.choice from profiles p left join looks l on l.member_id = p.id where p.id = $1', [member]);
+    return { garments, choice: { top: 'own', bottom: 'own', shoes: 'own', face: FACE_START, worn: [], ...l!.choice, avatar: l!.avatar } };
+  }
+  /** How somebody looks to both. Things given away since are quietly left out. */
+  async look(member: string): Promise<{ avatar: string; look: Look }> {
+    const { garments, choice } = await this.closet(this.db.sql, member), owned = await this.db.sql<{ id: string; item: string }>(`select id, item from owned_items where owner_id = $1 and state = 'stored'`, [member]);
+    return { avatar: choice.avatar, look: resolveLook(choice, garments, owned) };
+  }
+  async wear(home: string, member: string, c: Choice) {
+    await this.db.tx(async (sql) => {
+      await sql('update profiles set avatar = $2 where id = $1', [member, c.avatar]);
+      await sql('insert into looks (member_id, home_id, choice) values ($1, $2, $3) on conflict (member_id) do update set choice = excluded.choice', [member, home, JSON.stringify(c)]);
+    });
+  }
+  /** The tailor: a garment in one's own colours, or one made for the other. */
+  design(home: string, member: string, d: WishOf<'design'>, key: string): Promise<void> {
+    return this.change(home, async (sql, h) => {
+      const owner = d.partner ? this.other(h, member).id : member;
+      const [n] = await sql<{ n: number }>('select count(*)::int as n from garments where owner_id = $1', [owner]);
+      if (n!.n >= TAILOR.most) refuse('closet_full');
+      if (await this.book(sql, h, this.who(h, member), -TAILOR.price, 'tailor', `tailor:${key}`))
+        await sql('insert into garments (home_id, owner_id, by_id, name, region, base, second, pattern, at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9)', [home, owner, member, d.name, d.region, d.base, d.second, d.pattern, new Date(this.now())]);
     });
   }
 
@@ -289,13 +362,17 @@ export class Life {
       return next;
     });
   }
-  async place(home: string, kind: 'gift' | 'meal', id: string, place: string | null) {
+  async place(home: string, kind: ThingKind, id: string, place: string | null) {
+    if (kind === 'note') return;
+    if (kind === 'item') { await this.db.sql(`update owned_items set place = $3, spot = null where id = $1 and home_id = $2 and state = 'placed'`, [id, home, place]); return; }
     await this.db.sql(`update ${kind === 'gift' ? 'gifts' : 'meals'} set place = $3, state = case when state in ('carried', 'placed') then $4 else state end where id = $1 and home_id = $2`, [id, home, place, place ? 'placed' : 'carried']);
   }
   /** Everything lying about in the house. A thing that was being carried when its owner left is still in their hands. */
-  async things(home: string): Promise<{ kind: 'gift' | 'dish'; id: string; place: string | null; by: string; to: string | null; dirty: boolean }[]> {
-    return this.db.sql(`select 'gift' as kind, id, place, from_id as by, to_id as to, false as dirty from gifts where home_id = $1 and state <> 'opened'
-      union all select 'dish', id, place, cooks[1], null, state = 'eaten' from meals where home_id = $1 and state <> 'washed'`, [home]);
+  async things(home: string): Promise<{ kind: ThingKind; what: string; id: string; place: string | null; by: string; to: string | null; dirty: boolean; spot: FloorSpot | null }[]> {
+    return this.db.sql(`select 'gift' as kind, '' as what, id, place, from_id as by, to_id as to, false as dirty, null::jsonb as spot from gifts where home_id = $1 and state <> 'opened'
+      union all select 'dish', recipe, id, place, cooks[1], null, state = 'eaten', null from meals where home_id = $1 and state <> 'washed'
+      union all select 'note', '', id, place, from_id, null, false, null from notes where home_id = $1 and place is not null
+      union all select 'item', item, id, place, owner_id, null, false, spot from owned_items where home_id = $1 and state = 'placed'`, [home]);
   }
 
   static async furnish(sql: Sql, home: string, member: string, at: Date) {

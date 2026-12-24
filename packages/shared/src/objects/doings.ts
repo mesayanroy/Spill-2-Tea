@@ -4,7 +4,7 @@ import type { PetNeeds } from '../pet/pet';
 
 /** How the hands move meanwhile. The client knows what each of these looks like. */
 export type Hands = 'rub' | 'brush' | 'face' | 'keys' | 'paint' | 'pour' | 'fold' | 'iron' | 'bell' | 'rest' | 'read' | 'write' | 'stretch' | 'look' | 'snack'
-  | 'run' | 'curl' | 'squat' | 'bench' | 'legs' | 'push' | 'pull' | 'stroke' | 'feed';
+  | 'run' | 'curl' | 'squat' | 'bench' | 'legs' | 'push' | 'pull' | 'stroke' | 'feed' | 'type' | 'bake' | 'shoes';
 type Of = {
   label: string; seconds: number; needs: NeedsChange; hands: Hands;
   /** Steam or foam on the screen. Nobody is ever shown undressed. */
@@ -39,6 +39,9 @@ export const DOINGS = {
   plan: { label: 'Plan on the whiteboard', seconds: 9, needs: { mood: 3 }, hands: 'write' },
   snack: { label: 'Make toast', seconds: 8, needs: { food: 12 }, hands: 'snack' },
   watch: { label: 'Watch something', seconds: 20, needs: { mood: 6 }, hands: 'rest', together: { label: 'Watch together', ask: '{name} picked something to watch', care: 'watch' } },
+  meeting: { label: 'Join a meeting', seconds: 20, needs: { mood: 1, energy: -2 }, hands: 'type' },
+  bake: { label: 'Bake a lemon cake', seconds: 17, needs: {}, hands: 'bake' },
+  shoes: { label: 'Change your shoes', seconds: 4, needs: { mood: 1 }, hands: 'shoes' },
   feed_pet: { label: 'Fill the bowls', seconds: 6, needs: { mood: 3 }, hands: 'feed', pet: { food: 45, trust: 2 }, together: { label: 'Feed them together', ask: '{name} is holding the food bag. You take the water?', care: 'pet' } },
   groom_pet: { label: 'Brush their coat', seconds: 9, needs: { mood: 4 }, hands: 'stroke', pet: { clean: 50, trust: 3 }, together: { label: 'Groom them together', ask: '{name} needs a second pair of hands for a wash and a brush', care: 'pet' } },
   play_pet: { label: 'Play with the toys', seconds: 9, needs: { mood: 6, fitness: 1 }, hands: 'stroke', pet: { play: 45, trust: 3 }, together: { label: 'Play with them together', ask: '{name} found the squeaky toy', care: 'pet' } },

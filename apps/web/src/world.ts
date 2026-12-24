@@ -19,6 +19,8 @@ export const live = {
   correct: null as { x: number; z: number } | null,
   /** "object/anchor" for each, and what they are doing or carrying. */
   seat: { me: '', partner: '' }, busy: { me: '', partner: '' }, carry: { me: '', partner: '' },
+  /** When each began what they are busy with, on the server's clock. */
+  since: { me: 0, partner: 0 },
   /** The moment the two are sharing, or null. */
   pair: null as PairView | null,
   cook: null as CookView | null,

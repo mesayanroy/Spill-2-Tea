@@ -5,7 +5,8 @@ import { Partner } from './avatar/Partner';
 import { Pet } from './pet/Pet';
 import { Stage } from './avatar/Stage';
 import { House } from './house/House';
-import { Things } from './house/Things';
+import { ThingColliders, Things } from './house/Things';
+import { Moving } from './house/Moving';
 import { Sky } from './house/Sky';
 import { arrive } from './net/session';
 import { Colliders, Player } from './player/Player';
@@ -32,12 +33,14 @@ export function App() {
             <Suspense fallback={null}>
               <Physics gravity={[0, -9.81, 0]}>
                 <Colliders />
+                <ThingColliders />
                 <Player />
               </Physics>
               <Partner effects={!lite} />
               <Pet effects={!lite} />
               <Stage />
               <Things />
+              <Moving />
               <House />
               <Sky />
               <Warmup effects={!lite} />

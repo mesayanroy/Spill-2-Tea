@@ -1,11 +1,11 @@
-import { CODE_REPLACED, INTERP_DELAY_MS, InterpBuffer, LEVELS_OF_TRUST, PAIRS, TICKS_PER_SEC, itemById, type Asked, type ChatLine, type CookView, type Doorstep, type LifeView, type MoveMsg, type PairId, type PairView, type PetCard, type PetSays, type PetView, type PlayerView, type Pose, type Reaction, type ThingView, type Unwrapped, type WishName, type WishOf, type WorkResult } from '@s2t/shared';
+import { CODE_REPLACED, INTERP_DELAY_MS, InterpBuffer, LEVELS_OF_TRUST, PAIRS, TICKS_PER_SEC, itemById, type Asked, type ChatLine, type CookView, type Doorstep, type LifeView, type Look, type MoveMsg, type NoteRead, type PairId, type PairView, type PetCard, type PetSays, type PetView, type PlayerView, type Pose, type Reaction, type ThingView, type Unwrapped, type WishName, type WishOf, type WorkResult } from '@s2t/shared';
 import { Client, type Room } from '@colyseus/sdk';
 import { get, set, tell } from '../store';
 import { live, serverNow } from '../world';
 import { SERVER, api, forget, signOut, token } from './account';
 import { startVoice, stopVoice } from './voice';
 
-type HomeStateView = { players: Map<string, PlayerView>; things: Map<string, ThingView>; on: Map<string, boolean>; pair?: PairView; cook?: CookView; pet?: PetView & { bx: number; bz: number } };
+type HomeStateView = { players: Map<string, PlayerView>; things: Map<string, Omit<ThingView, 'spot'> & { x: number; y: number; z: number; yaw: number }>; on: Map<string, boolean>; pair?: PairView; cook?: CookView; pet?: PetView & { bx: number; bz: number } };
 type Room_ = Room<unknown, HomeStateView>;
 
 let room: Room_ | null = null;
@@ -72,6 +72,7 @@ function wire(r: Room_, me: string) {
       Object.assign(live.me, { x: mine.x, y: mine.y, z: mine.z, yaw: mine.yaw, look: mine.look, pitch: 0, speed: 0 });
       set({ phase: 'home', avatar: mine.avatar });
     }
+    if (mine && mine.avatar !== get().avatar) set({ avatar: mine.avatar });
     let other: PlayerView | null = null;
     state.players.forEach((p, id) => { if (id !== me) other = p; });
     const p = other as PlayerView | null, was = get().partner;
@@ -89,7 +90,7 @@ function wire(r: Room_, me: string) {
     if (room !== r) return;
     room = null;
     stopVoice();
-    set({ reconnecting: false, partner: null, asked: null, waiting: null, panel: null, moment: null, phase: code === CODE_REPLACED ? 'replaced' : 'lost', error: null });
+    set({ reconnecting: false, partner: null, asked: null, waiting: null, panel: null, draft: null, moment: null, phase: code === CODE_REPLACED ? 'replaced' : 'lost', error: null });
     document.exitPointerLock();
   });
   r.send('hello');
@@ -103,6 +104,7 @@ const SORRY: Record<string, string> = {
   no_room: 'There is no room left on it.', enough_work_today: 'Three sessions are enough for today.', not_enough_coins: 'You do not have enough coins for that yet.', go_to_shop: 'The shop is in the inventory room.',
   no_pet: 'There is no pet here yet.', one_pet: 'You already have a pet.', enough_rules: 'Five standing rules are enough. Let one go first.',
   no_partner_yet: 'Wait until your partner has moved in.', mood_is_fine: 'They are doing all right. A hug is always welcome.', not_for_you: 'That one is not for you.',
+  shelves_full: 'The shelves are full.', enough_notes: 'There are enough notes up. Read a few first.', gone: 'Somebody already took it.', not_yours: 'That one belongs to your partner.', not_there: 'It does not fit there.', one_car: 'There is already a car in the drive.', closet_full: 'That wardrobe is full of made-to-measure things already.',
 };
 /** Everything the server says that is not part of the shared picture of the house. */
 function hear(r: Room_) {
@@ -130,24 +132,28 @@ function hear(r: Room_) {
   r.onMessage<NonNullable<ReturnType<typeof get>['work']>>('work', (work) => { document.exitPointerLock(); set({ work, panel: 'work' }); });
   r.onMessage<WorkResult>('work_result', (result) => set({ result, work: null, panel: 'result' }));
   r.onMessage<Unwrapped>('unwrapped', (unwrapped) => { document.exitPointerLock(); set({ unwrapped, panel: 'unwrapped' }); });
+  r.onMessage<NoteRead>('note_read', (reading) => { document.exitPointerLock(); set({ reading, panel: 'note_read' }); });
+  r.onMessage<{ name: string }>('garment', ({ name }) => tell(`Something new hangs in your wardrobe: ${name}.`));
   r.onMessage<{ item: string }>('gift_opened', ({ item }) => tell(`They opened it: ${itemById(item)?.name ?? 'your gift'}.`));
   r.onMessage<{ meal: string; cook: string }>('rate_meal', (rate) => { document.exitPointerLock(); set({ rate, panel: 'rate' }); });
   r.onMessage<{ kind: string; reaction: Reaction }>('reaction', ({ kind, reaction }) => tell({ loved: `They loved the ${kind}.`, nice: `They liked the ${kind}.`, not_for_me: `The ${kind} was not for them. Now you know.` }[reaction]));
   r.onMessage<{ at: number; server: number }>('clock', ({ at, server }) => { const now = Date.now(); if (now - at < 1500) live.clock = server - (at + now) / 2; });
 }
+const dressed = { me: '', partner: '' };
 /** Copies what is drawn every frame out of the synced state, and tells the screen when something changed. */
 function mirror(state: HomeStateView, me: string) {
   live.partnerId = '';
-  state.players.forEach((p, id) => { const who = id === me ? 'me' : 'partner'; live.seat[who] = p.seat; live.busy[who] = p.busy; live.carry[who] = p.carry; if (id !== me) live.partnerId = id; });
+  state.players.forEach((p, id) => { const who = id === me ? 'me' : 'partner'; live.seat[who] = p.seat; if (live.busy[who] !== p.busy) { live.busy[who] = p.busy; live.since[who] = serverNow(); } live.carry[who] = p.carry; if (id !== me) live.partnerId = id; });
   if (!live.partnerId) live.seat.partner = live.busy.partner = live.carry.partner = '';
+  state.players.forEach((p, id) => { const who = id === me ? 'me' : 'partner'; if (p.outfit && dressed[who] !== p.outfit) { dressed[who] = p.outfit; const look = JSON.parse(p.outfit) as Look; set((s) => ({ looks: { ...s.looks, [who]: look } })); } });
   const p = state.pair, c = state.cook, s = get();
   live.pair = p?.id ? { id: p.id, action: p.action, a: p.a, b: p.b, object: p.object, x: p.x, z: p.z, yaw: p.yaw, askedAt: p.askedAt, startAt: p.startAt, stopAt: p.stopAt || (letGo.id === p.id ? letGo.at : 0) } : null;
   live.cook = c?.recipe ? { recipe: c.recipe, step: c.step, stepAt: c.stepAt, chop: c.chop, stir: c.stir } : null;
   state.on.forEach((on, id) => { live.on.set(id, on); });
   if (state.pet?.kind) { const { x, z, yaw, speed, act, ball, bx, bz } = state.pet; Object.assign(live.pet, { x, z, yaw, speed, act, ball, bx, bz }); }
   live.things.clear();
-  state.things.forEach((t, id) => { live.things.set(id, { kind: t.kind, place: t.place, by: t.by, to: t.to, dirty: t.dirty }); });
-  live.thingsVersion = [...live.things].map(([id, t]) => `${id}${t.place}${t.dirty}`).join() + live.carry.me + live.carry.partner;
+  state.things.forEach((t, id) => { live.things.set(id, { kind: t.kind, what: t.what, place: t.place, by: t.by, to: t.to, dirty: t.dirty, spot: t.place === 'floor' ? { x: t.x, y: t.y, z: t.z, yaw: t.yaw } : null }); });
+  live.thingsVersion = [...live.things].map(([id, t]) => `${id}${t.place}${t.dirty}${t.spot ? [t.spot.x, t.spot.z, t.spot.yaw].join() : ''}`).join() + live.carry.me + live.carry.partner;
   const moment = live.pair && !live.pair.stopAt ? live.pair.action : null, seated = !!live.seat.me, busy = live.busy.me;
   if (moment !== s.moment || seated !== s.seated || busy !== s.busy) set({ moment, seated, busy });
   const step = live.cook, mine = !!step && step[step.step % 2 ? 'stir' : 'chop'] === me;

@@ -1,4 +1,5 @@
-import { AVATARS, HOUSE_SIZE, ROOMS, rectArea, type RoomId } from '@s2t/shared';
+import { goods } from '../house/goods';
+import { ITEMS, AVATARS, LOOK_START, type Look, HOUSE_SIZE, ROOMS, rectArea, type RoomId } from '@s2t/shared';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Suspense, useEffect, useState } from 'react';
 import type { PerspectiveCamera } from 'three';
@@ -61,9 +62,17 @@ function Rig({ query }: { query: string }) {
   return null;
 }
 
+/** Everything from the shop that stands the same way, in rows on the floor of the ball room. */
+function Goods({ how }: { how: string }) {
+  const [step, row] = how === 'top' ? [0.36, 10] : how === 'floor' ? [2.1, 5] : how === 'wall' ? [1.35, 4] : [4, 1];
+  return <>{ITEMS.filter((i) => i.stands === how).map((i, n) => <primitive key={i.id} object={goods(i)} position={[16.5 + ((n % row) - (row - 1) / 2) * step, how === 'wall' ? 0.8 + Math.floor(n / row) * 1.1 : 0.001, 18.6 - Math.floor(n / row) * (how === 'wall' ? 0 : step)]} />)}</>;
+}
+
 function Person({ id, x, z, yaw, own }: { id: string; x: number; z: number; yaw: number; own?: boolean }) {
   const body = useBody(id, !!own);
   useEffect(() => { if (!body) return; settle.bodies++; return () => { settle.bodies--; }; }, [body]);
+  const wear = q.get('wear');
+  useEffect(() => { if (body) body.wear(wear ? { ...LOOK_START, ...(JSON.parse(wear) as Partial<Look>) } : LOOK_START); }, [body, wear]);
   const speed = Number(q.get('speed') ?? 0), pitch = Number(q.get('pitch') ?? 0), turn = Number(q.get('turn') ?? 0), talk = Number(q.get('talk') ?? 0);
   useFrame((_, dt) => {
     if (!body) return;
@@ -92,6 +101,7 @@ export default function Shot() {
       }}>
       <Suspense fallback={null}>
         {top ? <TopView /> : <House all={q.has('all')} />}
+        {q.get('goods') && <Goods how={q.get('goods')!} />}
         {who.map((id, i) => <Person key={id} id={id} x={to[0] + (i - (who.length - 1) / 2) * gap} z={to[2]} yaw={Number(q.get('yaw') ?? 0)} />)}
         <Rig query={query} />
         <Sky />

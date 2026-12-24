@@ -27,7 +27,7 @@ button:disabled { opacity: 0.6; cursor: default; }
 .person input { position: absolute; opacity: 0; }
 .person:has(:focus-visible) { outline: 3px solid var(--lamp); }
 .pic { width: 4.4rem; height: 8.6rem; overflow: hidden; display: grid; place-items: center; }
-.pic img { height: 100%; }
+.pic img { width: 4.4rem; height: 8.6rem; object-fit: cover; }
 .start .check { display: flex; align-items: center; gap: 0.6rem; }
 .check input { width: 1.2rem; height: 1.2rem; accent-color: var(--leaf); }
 .choices { display: flex; flex-wrap: wrap; gap: 0.8rem; }
@@ -131,3 +131,21 @@ kbd { font: inherit; font-weight: 700; border: 1px solid currentColor; border-ra
 .sheet fieldset { border: 0; padding: 0; margin: 0.8rem 0; } .sheet legend { padding: 0; margin-bottom: 0.35rem; font-weight: 600; }
 .bars { display: grid; gap: 0.35rem; margin: 0.5rem 0; } .bars div { display: grid; grid-template-columns: 4rem 1fr; align-items: center; } .bars dd { margin: 0; height: 0.5rem; border-radius: 99px; background: #e0d5c2; overflow: hidden; } .bars i { display: block; height: 100%; background: #b4553f; }
 .levels, .rules { list-style: none; padding: 0; margin: 0.4rem 0; display: grid; gap: 0.3rem; } .later { opacity: 0.55; }
+.goods.one { grid-template-columns: 1fr; }
+.tabs { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0.6rem 0 0.2rem; }
+.tabs button { padding: 0.25rem 0.7rem; font-size: 0.92rem; }
+.tabs button[aria-selected='true'] { background: var(--ink); color: var(--milk); }
+.paper, .sheet textarea.paper { background: #f7edcf; border: 0; border-radius: 3px; margin: 0.6rem 0; padding: 1rem 1.1rem; font-size: 1.15rem; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; box-shadow: 0 1px 3px rgb(60 40 20 / 0.25); }
+.sheet.side { left: auto; right: 1rem; top: 1rem; bottom: 1rem; transform: none; width: min(25rem, calc(100vw - 2rem)); max-height: none; display: flex; flex-direction: column; overflow: hidden; }
+.sheet.side h2 { font-size: 1.35rem; } .wardrobe { flex: 1; overflow: auto; margin: 0 -0.4rem; padding: 0 0.4rem; } .sheet.side footer { display: grid; gap: 0.5rem; padding-top: 0.7rem; border-top: 1px solid #ddd0bb; }
+.rack { display: grid; grid-template-columns: 1fr 1fr; gap: 0.35rem; } .rack.three { grid-template-columns: repeat(3, 1fr); }
+.peg { display: flex; align-items: center; gap: 0.55rem; padding: 0.35rem; border: 2px solid transparent; border-radius: 8px; cursor: pointer; font-size: 0.92rem; line-height: 1.2; background: #fffaf1; position: relative; } .peg.on { border-color: var(--ink); }
+.peg input, .dots input { position: absolute; opacity: 0; } .peg:has(:focus-visible), .dots label:has(:focus-visible) { outline: 3px solid var(--lamp); }
+.peg i { width: 2.1rem; height: 2.1rem; border-radius: 5px; flex: none; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.12); } .peg small { display: block; opacity: 0.7; }
+.dots { display: flex; flex-wrap: wrap; gap: 0.35rem; } .dots label { border-radius: 50%; cursor: pointer; padding: 2px; border: 2px solid transparent; position: relative; } .dots label:has(:checked) { border-color: var(--ink); }
+.dots span { display: block; width: 1.55rem; height: 1.55rem; border-radius: 50%; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.15); } .dots .no span { background: linear-gradient(135deg, #fffaf1 46%, var(--hibiscus) 46% 54%, #fffaf1 54%); }
+.slide { display: grid; grid-template-columns: 5.5rem 1fr; align-items: center; gap: 0.6rem; margin: 0.35rem 0; } .slide input { accent-color: var(--ink); width: 100%; }
+.sheet .field input { font: inherit; font-weight: 400; border: 1px solid #b9ad9a; border-radius: 6px; padding: 0.5rem 0.6rem; background: #fff; }
+.sheet .check { display: flex; align-items: center; gap: 0.6rem; }
+.sheet .person { display: grid; justify-items: center; text-align: center; font-size: 0.8rem; line-height: 1.2; padding: 0.3rem; border: 2px solid transparent; border-radius: 8px; cursor: pointer; align-content: start; position: relative; } .sheet .person.on { border-color: var(--ink); background: #fff; }
+@media (max-width: 760px) { .sheet.side { top: auto; left: 0.5rem; right: 0.5rem; bottom: 0.5rem; width: auto; height: 56vh; } }

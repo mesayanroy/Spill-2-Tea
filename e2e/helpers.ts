@@ -53,7 +53,7 @@ export async function couple(browser: Browser, look: 'full' | 'lite' = 'lite'): 
 }
 type Hooks = { s2t: { walkTo: (x: number, z: number) => number; face: (x: number, z: number, y?: number) => void } };
 /** Waits until a shared moment is over and they can walk again. */
-export const free = (p: Page) => expect.poll(() => p.evaluate(() => { const { live } = (window as unknown as { s2t: { live: { pair: unknown; seat: { me: string } } } }).s2t; return !live.pair && !live.seat.me; }), { timeout: 15_000 }).toBe(true);
+export const free = (p: Page, timeout = 15_000) => expect.poll(() => p.evaluate(() => { const { live } = (window as unknown as { s2t: { live: { pair: unknown; seat: { me: string } } } }).s2t; return !live.pair && !live.seat.me; }), { timeout }).toBe(true);
 /** Waits until both have taken up the pose of a shared moment. */
 export const together = (p: Page) => expect.poll(() => p.evaluate(() => { const { live } = (window as unknown as { s2t: { live: { clock: number; pair: { startAt: number } | null } } }).s2t; return !!live.pair && Date.now() + live.clock > live.pair.startAt + 900; }), { timeout: 15_000, intervals: [40] }).toBe(true);
 export async function walkTo(p: Page, x: number, z: number) {

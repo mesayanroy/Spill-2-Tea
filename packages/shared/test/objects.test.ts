@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DOINGS, DOORS, ITEMS, OBJECTS, OPEN_ROOMS, PAIRS, RECIPES, REACH, ROOMS, ROOM_IDS, SOLID_OBJECTS, VERBS, WINDOWS, findPath, footprint, isFree, objectById, reach, roomAt, spotOf, standingPlace, toHouse } from '../src';
+import { DOINGS, DOORS, ITEMS, OBJECTS, OPEN_ROOMS, PAIRS, REACH, STOVE, ROOMS, ROOM_IDS, SOLID_OBJECTS, VERBS, WINDOWS, aimSpot, findPath, footprint, isFree, itemById, misplaced, objectById, reach, roomAt, spotOf, standingPlace, toHouse } from '../src';
 
 const unique = (ids: string[]) => expect(new Set(ids).size).toBe(ids.length);
 
@@ -59,7 +59,28 @@ describe('objects', () => {
 });
 
 describe('content', () => {
+  it('has at least 80 things in the shop, some to stand and some to hang', () => { expect(ITEMS.length).toBeGreaterThanOrEqual(80); expect(new Set(ITEMS.map((i) => i.stands)).size).toBe(4); });
   it('has unique items with sensible prices', () => { unique(ITEMS.map((i) => i.id)); for (const i of ITEMS) expect.soft(i.price).toBeGreaterThan(0); });
   it('gives each paired action a gentle question', () => { for (const [id, p] of Object.entries(PAIRS)) { expect(p.id).toBe(id); expect.soft(p.ask).toContain('{name}'); } });
-  it('has recipes for two', () => { for (const r of RECIPES) expect.soft(new Set(r.steps.map((s) => s.role))).toEqual(new Set(['chop', 'stir'])); });
+  it('has recipes for two', () => { for (const r of STOVE) expect.soft(new Set(r.steps.map((s) => s.role))).toEqual(new Set(['chop', 'stir'])); });
+});
+
+describe('placing what you bought', () => {
+  const chair = itemById('armchair')!, print = itemById('sea_print')!, rug = itemById('small_rug')!;
+  it('finds a free floor in front of you, on the grid, and refuses doors, furniture and other rooms', () => {
+    const s = aimSpot(chair, { x: 20, z: 5.6 }, 0.4)!;
+    expect((s.x / 0.25) % 1).toBe(0); expect(roomAt(s.x, s.z)).toBe('living_room');
+    expect(misplaced(chair, { x: 25.75, y: 0, z: 10, yaw: 0 }, [])).toBeNull();
+    expect(misplaced(chair, { x: 25.75, y: 0, z: 10, yaw: 0 }, [{ item: chair, spot: { x: 26, y: 0, z: 10, yaw: 0 } }])).toBe('taken');
+    expect(misplaced(chair, { x: 21, y: 0, z: 9.25, yaw: 0 }, []), 'on the coffee table').toBe('taken');
+    expect(misplaced(rug, { x: 21, y: 0, z: 9.25, yaw: 0 }, []), 'a rug goes under it').toBeNull();
+    const d = DOORS.find((x) => x.a === 'living_room' || x.b === 'living_room')!;
+    expect(misplaced(chair, d.axis === 'x' ? { x: d.wall + 0.75, y: 0, z: d.centre, yaw: 0 } : { x: d.centre, y: 0, z: d.wall + 0.75, yaw: 0 }, [])).not.toBeNull();
+    expect(misplaced(chair, { x: 80, y: 0, z: 9, yaw: 0 }, [])).toBe('nowhere');
+  });
+  it('hangs pictures on walls, at eye height, away from doors and windows', () => {
+    let hung = 0;
+    for (const room of ROOM_IDS) { const p = standingPlace(room); for (let a = 0; a < 6.28; a += 0.2) { const s = aimSpot(print, p, a); if (s && !misplaced(print, s, [])) { hung++; expect(s.y).toBe(1.6); expect(roomAt(s.x, s.z)).toBe(room); } } }
+    expect(hung).toBeGreaterThan(60);
+  });
 });

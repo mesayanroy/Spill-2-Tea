@@ -1,5 +1,5 @@
 import { Client, type Room } from '@colyseus/sdk';
-import { COINS_START, isFree, standingPlace, type LifeView, type PairView, type PlayerView, type ThingView } from '@s2t/shared';
+import { COINS_START, FACE_START, PANTRY, TAILOR, type Look, isFree, objectById, toHouse, standingPlace, type LifeView, type PairView, type PlayerView, type ThingView } from '@s2t/shared';
 import { TASKS } from '@s2t/shared/work';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app';
@@ -15,6 +15,7 @@ beforeAll(async () => {
 }, 30_000);
 afterAll(async () => { await server.gracefullyShutdown(false); await db.close(); });
 
+const [RX, , RZ] = toHouse(objectById('rack_2')!, [0, 0, objectById('rack_2')!.model.size[2] / 2 + 0.6]), RACK = { x: RX, z: RZ };
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function until<T>(f: () => T | undefined | null | false, what: string, ms = 6000): Promise<T> {
   for (const end = Date.now() + ms; Date.now() < end; await wait(15)) { const v = f(); if (v) return v; }
@@ -175,6 +176,67 @@ describe.concurrent('a home for two, over the network', () => {
     expect(Math.hypot(again.me.x - x, again.me.z - z)).toBeLessThan(0.6);
   }, 30_000);
 
+  it('keeps notes, a pantry and furniture for both, and says no to what does not fit', async () => {
+    const { a, b } = await couple();
+    put('main_kitchen', a, b);
+    Object.assign(serverPlayer(a), { x: 31.8, z: 16 }); Object.assign(serverPlayer(b), { x: 32.6, z: 16 });
+    a.send('note', { object: 'stove', text: 'nobody pins a note here' });
+    a.send('note', { object: 'fridge', text: 'Dal is in the blue bowl' });
+    const [note, seen] = await until(() => [...b.room.state.things.entries()][0], 'the note on the fridge');
+    expect(seen).toMatchObject({ kind: 'note', place: 'fridge', by: a.id });
+    expect(JSON.stringify([...b.room.state.things.values()]), 'the words stay on the server until it is read').not.toContain('blue bowl');
+    b.send('read', { thing: note });
+    expect(await until(() => b.last('note_read'), 'the words')).toMatchObject({ from: 'Asha', mine: false, text: 'Dal is in the blue bowl' });
+    await until(() => !a.room.state.things.size, 'an empty fridge door');
+
+    put('inventory', a, b);
+    a.send('buy', { item: 'floor_cushion', key: 'c' });
+    const mine = await until(() => a.life.items[0], 'the cushion');
+    Object.assign(serverPlayer(b), { x: 38.4, z: 2.9 }); Object.assign(serverPlayer(a), { x: 39.2, z: 2.9 });
+    b.send('fetch', { owned: mine.id });
+    await until(() => b.last('sorry') === 'not_yours', 'a no to the wrong owner');
+    a.send('fetch', { owned: mine.id });
+    await until(() => a.me.carry === mine.id, 'the cushion in hand');
+    put('living_room', a);
+    Object.assign(serverPlayer(a), { x: 25, z: 9 });
+    a.send('set_down', { x: 27.9, z: 7.8, yaw: 0 }); // into the dining table
+    await until(() => a.last('sorry') === 'not_there', 'a no to standing inside the table');
+    expect(a.me.carry).toBe(mine.id);
+    a.send('set_down', { x: 25, z: 10.5, yaw: 0.2 });
+    await until(() => !a.me.carry, 'empty hands');
+    expect(b.room.state.things.get(mine.id)).toMatchObject({ kind: 'item', what: 'floor_cushion', place: 'floor', x: 25, z: 10.5, yaw: 0 });
+    expect(await db.sql('select state, place, spot from owned_items where id = $1', [mine.id])).toEqual([{ state: 'placed', place: 'floor', spot: { x: 25, y: 0, z: 10.5, yaw: 0 } }]);
+
+    put('inventory', a);
+    Object.assign(serverPlayer(a), RACK);
+    const before = a.life.coins;
+    a.send('use', { object: 'rack_2', verb: 'stock' });
+    await until(() => a.life.pantry === PANTRY.meals, 'full shelves');
+    expect(a.life.coins).toBe(before - PANTRY.price);
+    expect(b.life.pantry, 'one pantry for both').toBe(PANTRY.meals);
+    put('inventory', a);
+    a.send('buy', { item: 'small_car', key: 'v' });
+    await until(() => a.last('sorry') === 'not_enough_coins', 'the price of a car');
+  }, 30_000);
+
+  it('dresses both, makes garments for each other, and never dresses anyone in what is not theirs', async () => {
+    const { a, b } = await couple(), outfit = (seen: Player, who: Player) => JSON.parse(seen.room.state.players.get(who.id)!.outfit || '{}') as Partial<Look>;
+    b.send('design', { name: 'Monsoon shirt', region: 'top', base: 'teal', second: 'cream', pattern: 'block', partner: true });
+    await until(() => a.last<{ name: string }>('garment')?.name === 'Monsoon shirt', 'the news of a new shirt');
+    const shirt = await until(() => a.life.garments[0], 'the shirt in the wardrobe');
+    expect(shirt.by).toBe('Ben'); expect(b.life.garments).toEqual([]);
+    expect(b.life.coins).toBe(COINS_START - TAILOR.price); expect(a.life.coins).toBe(COINS_START);
+    const choice = { ...a.life.choice, avatar: 'Female_Adult_01', top: shirt.id, face: { ...FACE_START, hair: 'auburn' as const } };
+    a.send('wear', choice);
+    await until(() => outfit(b, a).top?.base === 'teal' && b.room.state.players.get(a.id)!.avatar === 'Female_Adult_01', 'the partner to see it');
+    expect(outfit(b, a).face?.hair).toBe('auburn');
+    b.send('wear', { ...b.life.choice, avatar: 'Male_Adult_08', top: shirt.id }); // hers, not his
+    await until(() => b.me.avatar === 'Male_Adult_08', 'his own change');
+    expect(outfit(a, b).top).toBeUndefined();
+    b.send('wear', { ...b.life.choice, avatar: 'Male_Child_01' });
+    await wait(200);
+    expect(b.me.avatar).toBe('Male_Adult_08');
+  });
   it('cooks together, carries the dish, eats, and washes up', async () => {
     const { a, b } = await couple();
     put('main_kitchen', a, b);

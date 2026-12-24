@@ -2,10 +2,33 @@ import type { HouseObject, ModelKind } from '@s2t/shared';
 import * as THREE from 'three';
 import { FITTINGS } from './fittings';
 import { GYM, barbell, dumbbell } from './gym';
-import { Kit, cabinet, wood, type Make } from './kit';
-import { M, fabric, glow, lit, paint } from './materials';
+import { Kit, cabinet, wood, type Make, type Mat } from './kit';
+import { M, fabric, glow, lit, paint, stoneTop } from './materials';
 
+/** Cupboards with a real hollow. Their doors, racks and lights move in Moving.tsx. */
+export const HOLLOW = { oven: { y: 0.2, high: 0.44, wide: 0.6 }, dishwasher: { y: 0.12, high: 0.66, wide: 0.7 } };
+function hollow(k: Kit, o: HouseObject, w: number, h: number, d: number, { y, high, wide }: typeof HOLLOW.oven, inside: Mat, back: Mat) {
+  const c = paint(o.model.colour ?? '#5f7466', 0.55), side = (w - wide) / 2, top = y + high;
+  k.box(paint('#2c2825', 0.8), w - 0.02, 0.09, d - 0.08, [0, 0, -0.03], 0);
+  for (const x of [-1, 1]) k.box(c, side, h - 0.13, d - 0.01, [x * (w / 2 - side / 2), 0.09, 0], 0.004);
+  k.box(c, wide, y - 0.09, d - 0.01, [0, 0.09, 0], 0.004); k.box(c, wide, h - 0.036 - top, d - 0.01, [0, top, 0], 0.004); k.box(back, wide, high, 0.02, [0, y, -d / 2 + 0.05], 0);
+  for (const x of [-1, 1]) k.box(inside, 0.012, high, d - 0.06, [x * (wide / 2 - 0.006), y, -0.02], 0); k.box(inside, wide, 0.01, d - 0.06, [0, y, -0.02], 0); k.box(inside, wide, 0.01, d - 0.06, [0, top - 0.01, -0.02], 0);
+  k.box(stoneTop(), w, 0.036, d + 0.015, [0, h - 0.036, 0.007], 0.006);
+}
 const MAKE: Record<ModelKind, Make> = {
+  dishwasher(k, o, w, h, d) {
+    const steel = paint('#aeb4b6', 0.35, 0.7);
+    hollow(k, o, w, h, d, HOLLOW.dishwasher, steel, steel);
+    k.put(lit(o.id, '#8fd0a0'), new THREE.CylinderGeometry(0.007, 0.007, 0.006, 14), [w / 2 - 0.09, h - 0.075, d / 2 - 0.002], [Math.PI / 2, 0, 0]);
+  },
+  table_set() { /* comes and goes, see Moving.tsx */ },
+  candles(k, o) {
+    for (const [x, h] of [[-0.11, 0.2], [0, 0.26], [0.11, 0.17]] as const) {
+      k.turned(M.brass, [[0, 0], [0.034, 0], [0.036, 0.006], [0.008, 0.014], [0.008, 0.04], [0.017, 0.05], [0.014, 0.055], [0, 0.05]], [x, 0, 0], 24); k.rod(paint('#f3e8d2', 0.6), 0.01, h - 0.05, [x, 0.048, 0], 0.009);
+      k.put(lit(o.id, '#ffb347'), new THREE.SphereGeometry(0.008, 10, 12).scale(1, 2.3, 1), [x, h + 0.018, 0]);
+    }
+  },
+  party_lights(k, o, w, h, d) { k.box(wood(o), w, h, d, [0, 0, 0], 0.012); for (const [y, r] of [[0.32, 0.17], [0.72, 0.12], [0.98, 0.06]] as const) { k.put(paint('#1c1c1e', 0.8), new THREE.CylinderGeometry(r, r, 0.012, 32), [0, y, d / 2], [Math.PI / 2, 0, 0]); k.put(M.brass, new THREE.TorusGeometry(r, 0.005, 8, 40), [0, y, d / 2 + 0.006]); } },
   ...FITTINGS,
   ...GYM,
   sofa(k, o, w, h, d) {
@@ -71,12 +94,13 @@ const MAKE: Record<ModelKind, Make> = {
   },
   counter(k, o, w, h, d) { cabinet(k, o, w, h, d); },
   stove(k, o, w, h, d) {
-    cabinet(k, o, w, h, d);
+    hollow(k, o, w, h, d, HOLLOW.oven, paint('#1d1c1c', 0.7), lit('oven', '#3a2c22'));
+    for (let i = 0; i < 4; i++) k.put(M.brass, new THREE.CylinderGeometry(0.018, 0.02, 0.022, 20), [-0.225 + i * 0.15, 0.76, d / 2 + 0.008], [Math.PI / 2, 0, 0]);
     k.box(paint('#17181a', 0.15), w - 0.16, 0.012, d - 0.12, [0, h, 0.01], 0.004);
     for (const [x, z, r] of [[-0.2, 0.1, 0.09], [0.2, 0.1, 0.11], [-0.2, -0.13, 0.08], [0.2, -0.13, 0.08]] as const) k.put(paint('#4a4c50', 0.3), new THREE.TorusGeometry(r, 0.003, 6, 40), [x, h + 0.013, z], [Math.PI / 2, 0, 0]);
     // A deep pan, always out. Food and steam are drawn while someone cooks.
     k.turned(paint('#2a2b2e', 0.35, 0.6), [[0, 0], [0.12, 0], [0.145, 0.06], [0.14, 0.06], [0.116, 0.008], [0, 0.008]], [0.2, h + 0.014, 0.1], 36);
-    k.rod(M.walnut, 0.011, 0.2, [0.2, h + 0.06, 0.32], 0.013, [Math.PI / 2 - 0.12, 0, 0]);
+    k.rod(M.walnut, 0.011, 0.2, [0.2, h - 0.018, 0.34], 0.013, [Math.PI / 2 - 0.12, 0, 0]);
   },
   sink(k, o, w, h, d) {
     cabinet(k, o, w, h, d);
@@ -89,9 +113,15 @@ const MAKE: Record<ModelKind, Make> = {
   fridge(k, o, w, h, d) {
     const c = paint(o.model.colour!, 0.32);
     k.box(paint('#3a3a3a', 0.8), w - 0.06, 0.06, d - 0.08, [0, 0, 0], 0);
-    k.box(c, w, h - 0.05, d - 0.07, [0, 0.05, -0.035], 0.02);
-    k.box(c, w - 0.006, 0.62, 0.06, [0, 0.06, d / 2 - 0.035], 0.018); k.box(c, w - 0.006, h - 0.72, 0.06, [0, 0.69, d / 2 - 0.035], 0.018);
-    for (const [y, l] of [[0.5, 0.12], [0.8, 0.42]] as const) k.rod(M.brass, 0.009, l, [-w / 2 + 0.07, y, d / 2 + 0.02]);
+    k.box(c, w - 0.006, 0.62, 0.06, [0, 0.06, d / 2 - 0.035], 0.018); k.rod(M.brass, 0.009, 0.12, [-w / 2 + 0.07, 0.5, d / 2 + 0.02]);
+    k.box(c, w, 0.64, d - 0.07, [0, 0.05, -0.035], 0.01); k.box(c, w, 0.04, d - 0.07, [0, h - 0.04, -0.035], 0.012); k.box(c, w, h - 0.69, 0.03, [0, 0.69, -d / 2 + 0.015], 0.004);
+    for (const x of [-1, 1]) k.box(c, 0.035, h - 0.69, d - 0.07, [x * (w / 2 - 0.0175), 0.69, -0.035], 0.006);
+    const white = lit(o.id, '#fdfaf2'), glass = paint('#cfe3e2', 0.1); // the upper door is separate, see Moving.tsx
+    k.box(white, w - 0.07, h - 0.76, 0.006, [0, 0.71, -d / 2 + 0.034], 0.001); k.box(white, w - 0.08, 0.004, d - 0.12, [0, 0.692, -0.03], 0.001);
+    for (const [i, y] of [0.7, 0.98, 1.26, 1.52].entries()) {
+      if (i) k.box(glass, w - 0.075, 0.01, d - 0.14, [0, y - 0.01, -0.03], 0.002);
+      for (let j = 0; j < 5; j++) { const x = -0.24 + j * 0.12, q = (i * 5 + j * 3) % 7; if (q < 2) k.rod(paint(['#e2d6c2', '#c4703f'][q]!, 0.25), 0.034, 0.19, [x, y, -0.05], 0.03); else if (q < 4) k.put(paint(['#c4312f', '#6f9c4a'][q - 2]!, 0.4), new THREE.SphereGeometry(0.042, 16, 12), [x, y + 0.04, 0.02]); else k.box(paint(['#f0cf4a', '#efe8db', '#8a5a44'][q - 4]!, 0.6), 0.095, 0.08 + q * 0.012, 0.2, [x, y, -0.03], 0.01); }
+    }
   },
   tea_counter(k, o, w, h, d) {
     cabinet(k, o, w, h, d);
@@ -162,8 +192,15 @@ export function giftBox(): THREE.Group {
   k.put(ribbon, new THREE.SphereGeometry(0.014, 12, 8), [0, 0.172, 0]);
   return new THREE.Group().add(...k.build());
 }
-export function dish(dirty: boolean, colour = '#dba63f'): THREE.Group {
+export function dish(dirty: boolean, colour = '#dba63f', how: 'plate' | 'bowl' | 'cake' = 'plate'): THREE.Group {
   const k = new Kit(), clay = paint('#e9e0cf', 0.35);
+  if (how !== 'plate') {
+    if (how === 'bowl') k.turned(clay, [[0, 0], [0.06, 0], [0.11, 0.04], [0.125, 0.08], [0.12, 0.08], [0.1, 0.04], [0, 0.016]], [0, 0, 0], 40); else k.rod(clay, 0.14, 0.012, [0, 0, 0], 0.145, undefined, 40);
+    if (dirty) { k.put(paint('#a9772f', 0.8), new THREE.CircleGeometry(0.05, 20), [0.01, how === 'bowl' ? 0.02 : 0.013, 0.01], [-Math.PI / 2, 0, 0]); return new THREE.Group().add(...k.build()); }
+    if (how === 'bowl') { k.put(paint(colour, 0.3), new THREE.CircleGeometry(0.113, 36), [0, 0.064, 0], [-Math.PI / 2, 0, 0]); for (let i = 0; i < 12; i++) k.put(paint(i % 3 ? '#4f7a45' : '#a8323a', 0.7), new THREE.BoxGeometry(0.012, 0.003, 0.006), [Math.cos(i * 2.4) * 0.02 * Math.sqrt(i), 0.066, Math.sin(i * 2.4) * 0.02 * Math.sqrt(i)], [0, i, 0]); }
+    else { k.box(paint(colour, 0.85), 0.21, 0.075, 0.105, [0, 0.012, 0], 0.028); k.box(paint('#fbf6ea', 0.35), 0.19, 0.012, 0.088, [0, 0.08, 0], 0.006); for (const x of [-0.06, 0, 0.06]) { k.rod(paint('#f0cf4a', 0.5), 0.02, 0.004, [x, 0.091, 0], 0.02, undefined, 20); k.rod(paint('#fbf1b8', 0.6), 0.015, 0.0045, [x, 0.091, 0], 0.015, undefined, 20); } }
+    return new THREE.Group().add(...k.build());
+  }
   k.turned(clay, [[0, 0], [0.07, 0], [0.075, 0.008], [0.14, 0.035], [0.137, 0.04], [0.07, 0.014], [0, 0.012]], [0, 0, 0], 40);
   if (dirty) k.put(paint('#a9772f', 0.7), new THREE.CircleGeometry(0.055, 20), [0.01, 0.0146, 0.012], [-Math.PI / 2, 0, 0]);
   else {

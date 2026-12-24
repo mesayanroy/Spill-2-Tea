@@ -5,6 +5,9 @@ export const BOND_PER_DAY = 4, PAIR_COINS_PER_DAY = 120, PAID_SESSIONS_PER_DAY =
 export const NEGLECT_AFTER_H = 24, COIN_NEGLECT_AFTER_H = 72, NEGLECT_FLOOR = 10;
 export const DISLIKE = { bond: -2, hearts: -10 } as const;
 
+/** A full refill of the shelves, and how many meals it is good for. Cheaper than buying for each meal. */
+export const PANTRY = { price: 60, meals: 5, most: 15 } as const;
+
 export type Care = { base: number; label: string; paired?: boolean };
 /** Everything that counts as caring, with its base value. */
 export const CARE = {

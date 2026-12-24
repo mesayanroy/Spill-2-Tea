@@ -6,7 +6,7 @@ export type Vec3 = readonly [x: number, y: number, z: number];
 export type ModelKind = 'sofa' | 'bed' | 'table' | 'chair' | 'desk' | 'counter' | 'stove' | 'sink' | 'fridge' | 'tea_counter' | 'terminal' | 'nightstand' | 'rug' | 'lamp' | 'tv' | 'shelf'
   | 'tub' | 'shower' | 'basin' | 'toilet' | 'washer' | 'ironing_board' | 'basket' | 'wardrobe' | 'dresser' | 'mirror' | 'armchair' | 'bench' | 'mandir' | 'whiteboard'
   | 'shoe_rack' | 'plant' | 'planter' | 'piano' | 'easel' | 'mats' | 'pet_house' | 'bowls' | 'swing' | 'telescope' | 'toaster' | 'rack' | 'picture' | 'fold_table' | 'switch' | 'curtain'
-  | 'treadmill' | 'dumbbells' | 'squat_rack' | 'bench_press' | 'leg_press' | 'chest_press' | 'cable';
+  | 'treadmill' | 'dumbbells' | 'squat_rack' | 'bench_press' | 'leg_press' | 'chest_press' | 'cable' | 'dishwasher' | 'table_set' | 'candles' | 'party_lights';
 export type ModelRef = { kind: ModelKind; size: Vec3; colour?: string; wood?: 'oak' | 'walnut' };
 
 /**
@@ -17,7 +17,7 @@ export type Anchor = { id: string; at: Vec3; yaw: number; pose: 'sit' | 'lie' | 
   /** Within the object itself, like a shower. Not a place to walk to. */
   inside?: boolean };
 
-export type VerbId = 'sit' | 'lie' | 'work' | 'shop' | 'cook' | 'tea' | 'wash' | 'eat' | 'put_down' | 'take' | 'open_gift' | 'cuddle' | 'sleep' | 'wrap';
+export type VerbId = 'sit' | 'lie' | 'work' | 'shop' | 'cook' | 'tea' | 'wash' | 'eat' | 'put_down' | 'take' | 'open_gift' | 'cuddle' | 'sleep' | 'wrap' | 'note' | 'store' | 'stock' | 'load' | 'dress';
 export type Verb = {
   id: VerbId; label: string; mode: 'solo' | 'pair' | 'either';
   /** The pair action this starts, for paired verbs. */
@@ -37,6 +37,8 @@ export type HouseObject = {
   power?: { on: string; off: string; start: boolean };
   /** Height of a top that dishes and gifts can stand on. */
   surface?: number;
+  /** Where a note is stuck, on things without a top. */
+  pin?: Vec3;
 };
 
-export type PairId = 'hug' | 'long_hug' | 'comfort' | 'kiss_cheek' | 'kiss_forehead' | 'kiss' | 'hold_hands' | 'slow_dance' | 'dance' | 'high_five' | 'cuddle' | 'head_on_shoulder' | 'lap_rest' | 'sleep' | 'sleep_back' | 'tea' | 'cook' | 'eat' | 'give' | SharedDoing;
+export type PairId = 'hug' | 'long_hug' | 'comfort' | 'kiss_cheek' | 'kiss_forehead' | 'kiss' | 'hold_hands' | 'slow_dance' | 'dance' | 'high_five' | 'cuddle' | 'head_on_shoulder' | 'lap_rest' | 'bed_cuddle' | 'sleep' | 'sleep_back' | 'tea' | 'cook' | 'eat' | 'give' | SharedDoing;

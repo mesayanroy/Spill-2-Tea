@@ -1,21 +1,10 @@
-import { CARD_MAX, COATS, ITEMS, LEVELS_OF_TRUST, MAX_RULES, JOBS, LEVELS, itemById, type PetKind, type Reaction, type TaskView } from '@s2t/shared';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { CARD_MAX, COATS, ITEMS, ITEM_KINDS, PANTRY, STOVE, LEVELS_OF_TRUST, MAX_RULES, JOBS, LEVELS, itemById, type ItemKind, type PetKind, type Reaction, type TaskView } from '@s2t/shared';
+import { useState } from 'react';
 import { leaveAndSignOut, wish } from '../net/session';
 import { set, tell, useStore } from '../store';
 import { live } from '../world';
-
-const close = () => { set({ panel: null, result: null, unwrapped: null, rate: null }); };
-
-function Sheet({ title, children, onClose = close, wide }: { title: string; children: ReactNode; onClose?: (() => void) | null; wide?: boolean }) {
-  const ref = useRef<HTMLElement>(null);
-  useEffect(() => { ref.current?.focus(); }, []);
-  return (
-    <section ref={ref} className={wide ? 'sheet wide' : 'sheet'} role="dialog" aria-label={title} tabIndex={-1}>
-      <header><h2>{title}</h2>{onClose && <button onClick={onClose}>Close</button>}</header>
-      {children}
-    </section>
-  );
-}
+import { Closet } from './Closet';
+import { Sheet, close } from './Sheet';
 
 export function Panels() {
   const { panel } = useStore();
@@ -28,7 +17,60 @@ export function Panels() {
   if (panel === 'rate') return <Rate />;
   if (panel === 'adopt') return <Adopt />;
   if (panel === 'pet') return <TrickBook />;
+  if (panel === 'note') return <WriteNote />;
+  if (panel === 'note_read') return <ReadNote />;
+  if (panel === 'fetch') return <Fetch />;
+  if (panel === 'recipes') return <Recipes />;
+  if (panel === 'closet') return <Closet />;
   return null;
+}
+
+function WriteNote() {
+  const { writing, partner } = useStore(), [text, setText] = useState('');
+  return (
+    <Sheet title={`A note for ${partner?.name ?? 'your partner'}`}>
+      <form onSubmit={(e) => { e.preventDefault(); if (!text.trim()) return; wish('note', { object: writing, text }); close(); tell('Left where they will find it.'); }}>
+        <label className="field">A few words<textarea className="paper" value={text} onChange={(e) => { setText(e.target.value); }} maxLength={500} rows={5} autoFocus /></label>
+        <button className="primary" disabled={!text.trim()}>Leave it here</button>
+      </form>
+    </Sheet>
+  );
+}
+function ReadNote() {
+  const n = useStore((s) => s.reading);
+  if (!n) return null;
+  return (
+    <Sheet title={n.mine ? 'Your own note' : `From ${n.from}`}>
+      <blockquote className="paper">{n.text}</blockquote>
+      <p className="quiet">{new Date(n.at).toLocaleString([], { weekday: 'long', hour: '2-digit', minute: '2-digit' })}{n.mine && '. You took it back.'}</p>
+      <button className="primary" onClick={close}>{n.mine ? 'All right' : 'Keep it'}</button>
+    </Sheet>
+  );
+}
+function Fetch() {
+  const mine = useStore((s) => s.life)?.items.filter((i) => i.state === 'stored') ?? [];
+  return (
+    <Sheet title="On your shelves" wide>
+      <p className="quiet">Take something out and carry it to where it belongs. Small things go on tables. The rest stands on the floor or hangs on a wall.</p>
+      <ul className="goods">{mine.map((i) => {
+        const it = itemById(i.item)!;
+        return <li key={i.id}><span className="swatch" style={{ background: it.colour }} aria-hidden /><span><b>{it.name}</b><small>{{ top: 'For a table', floor: 'For the floor', wall: 'For a wall', drive: 'Outside' }[it.stands]}</small></span><button aria-label={`Take out ${it.name}`} onClick={() => { wish('fetch', { owned: i.id }); close(); }}>Take out</button></li>;
+      })}</ul>
+    </Sheet>
+  );
+}
+function Recipes() {
+  const { life, partner } = useStore();
+  return (
+    <Sheet title="What shall we cook?">
+      <p className="quiet">{life?.pantry ? `There is enough on the shelves for ${life.pantry} ${life.pantry === 1 ? 'meal' : 'meals'}.` : 'The shelves are empty, so ingredients are bought for each meal. A refill in the inventory room is cheaper.'}</p>
+      <ul className="goods one">{STOVE.map((r) => (
+        <li key={r.id}><span className="swatch" style={{ background: r.colours.done }} aria-hidden /><span><b>{r.name}</b><small>{life?.pantry ? 'From the shelves' : `${r.ration} coins`}, {r.steps.length} steps</small></span>
+          {partner?.online && <button className="primary" aria-label={`Cook ${r.name} together`} onClick={() => { wish('cook', { recipe: r.id, together: true }); close(); }}>Together</button>}
+          <button aria-label={`Cook ${r.name} alone`} onClick={() => { wish('cook', { recipe: r.id, together: false }); close(); }}>Alone</button></li>
+      ))}</ul>
+    </Sheet>
+  );
 }
 
 function Adopt() {
@@ -62,17 +104,18 @@ function TrickBook() {
 }
 
 function Shop() {
-  const life = useStore((s) => s.life);
+  const life = useStore((s) => s.life), [kind, setKind] = useState<ItemKind>('flowers');
   if (!life) return null;
   return (
     <Sheet title="Shop" wide>
       <p className="quiet">You have {life.coins} coins. Things you buy go to your shelves, and can be wrapped as a gift.</p>
+      <div className="tabs" role="tablist">{(Object.keys(ITEM_KINDS) as ItemKind[]).map((k) => <button key={k} role="tab" aria-selected={k === kind} onClick={() => { setKind(k); }}>{ITEM_KINDS[k]}</button>)}</div>
       <ul className="goods">
-        {ITEMS.map((i) => (
+        {ITEMS.filter((i) => i.kind === kind).map((i) => (
           <li key={i.id}>
             <span className="swatch" style={{ background: i.colour }} aria-hidden />
             <span><b>{i.name}</b><small>{i.line}</small></span>
-            <button disabled={life.coins < i.price} onClick={() => { wish('buy', { item: i.id, key: crypto.randomUUID() }); tell(`On your shelf: ${i.name.toLowerCase()}.`); }} aria-label={`Buy ${i.name} for ${i.price} coins`}>{i.price}</button>
+            <button disabled={life.coins < i.price} onClick={() => { wish('buy', { item: i.id, key: crypto.randomUUID() }); tell(i.stands === 'drive' ? 'It is waiting outside, in the drive.' : `On your shelf: ${i.name.toLowerCase()}.`); }} aria-label={`Buy ${i.name} for ${i.price} coins`}>{i.price}</button>
           </li>
         ))}
       </ul>
@@ -99,7 +142,7 @@ function Wrap() {
   );
 }
 
-const WHY: Record<string, string> = { start: 'To begin with', work: 'Work', together: 'Time together', home: 'Rent and power', neglect: 'Time apart', ration: 'Ingredients' };
+const WHY: Record<string, string> = { start: 'To begin with', work: 'Work', together: 'Time together', home: 'Rent and power', neglect: 'Time apart', tailor: 'The tailor', ration: 'Ingredients' };
 function Bag() {
   const { life, partner } = useStore();
   if (!life) return null;
@@ -108,7 +151,7 @@ function Bag() {
     <Sheet title="Yours" wide>
       <p>{LEVELS[life.level]!.name}. {next ? `${next.hearts - life.combined} hearts between you to reach ${next.name}.` : 'There is nothing beyond this. You are home.'}</p>
       <div className="columns">
-        <div><h3>Your things</h3>{life.items.length ? <ul className="plain">{life.items.map((i) => <li key={i.id}>{itemById(i.item)?.name}{i.state === 'wrapped' && ' (wrapped)'}</li>)}</ul> : <p className="quiet">Nothing yet. The shop is in the inventory room.</p>}</div>
+        <div><h3>Your things</h3>{life.items.length ? <ul className="plain">{life.items.map((i) => <li key={i.id}>{itemById(i.item)?.name}{i.state === 'wrapped' && ' (wrapped)'}{i.state === 'placed' && ' (in the house)'}</li>)}</ul> : <p className="quiet">Nothing yet. The shop is in the inventory room.</p>}<h3>Pantry</h3><p>{life.pantry ? `${life.pantry} ${life.pantry === 1 ? 'meal' : 'meals'} on the shelves.` : 'Empty.'} <span className="quiet">A refill in the inventory room is {PANTRY.price} coins for {PANTRY.meals} meals.</span></p></div>
         <div><h3>Your coins</h3><ul className="plain money">{life.ledger.map((l, i) => <li key={i}><span>{WHY[l.why] ?? l.why[0]!.toUpperCase() + l.why.slice(1)}</span><b>{l.amount > 0 ? `+${l.amount}` : l.amount}</b></li>)}</ul></div>
         <div>
           <h3>How are you, really?</h3>

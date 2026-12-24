@@ -13,6 +13,7 @@ export type HandSide = 'L' | 'R';
 export class Rig {
   private bones = new Map<string, THREE.Object3D>();
   private rest = new Map<THREE.Object3D, THREE.Quaternion>();
+  private restAt = new Map<string, THREE.Matrix4>();
   private clip = new Map<THREE.Object3D, THREE.Quaternion>();
   private hands: Record<HandSide, { fingers: THREE.Vector3; palm: THREE.Vector3 }>;
   /** Height of this body's shoulders, for fitting poses to people of other sizes. */
@@ -22,7 +23,7 @@ export class Rig {
   /** Call while the avatar still stands in its rest pose, at the origin, facing +z. */
   constructor(readonly root: THREE.Object3D) {
     root.updateMatrixWorld(true);
-    root.traverse((o) => { if (o.name.startsWith('Bip01')) { this.bones.set(o.name.replaceAll('_', ' '), o); this.rest.set(o, o.getWorldQuaternion(Q())); } });
+    root.traverse((o) => { if (o.name.startsWith('Bip01')) { this.bones.set(o.name.replaceAll('_', ' '), o); this.rest.set(o, o.getWorldQuaternion(Q())); this.restAt.set(o.name.replaceAll('_', ' '), o.matrixWorld.clone()); } });
     this.shoulder = this.at('Bip01 L UpperArm').y;
     this.ankle = this.at('Bip01 L Foot').y;
     const hand = (s: HandSide) => {
@@ -31,6 +32,15 @@ export class Rig {
       return { fingers: f.applyQuaternion(back), palm: palm.applyQuaternion(back) };
     };
     this.hands = { L: hand('L'), R: hand('R') };
+  }
+
+  /** Where a bone was in the rest pose. */
+  home = (name: string): THREE.Vector3 => V().setFromMatrixPosition(this.restAt.get(name)!);
+  /** Fastens something, placed as it should sit in the rest pose, to a bone. */
+  attach(name: string, thing: THREE.Object3D) {
+    thing.updateMatrix();
+    thing.applyMatrix4(this.restAt.get(name)!.clone().invert());
+    this.bone(name).add(thing);
   }
 
   bone(name: string): THREE.Object3D {

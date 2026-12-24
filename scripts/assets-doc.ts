@@ -14,6 +14,7 @@ await writeFile('docs/ASSETS.md', [
   'Licence text: `docs/licences/LICENSE-ROCKETBOX.md`. Adults only.', '',
   row('File', 'Source', 'Author', 'Licence', 'URL'), row('---', '---', '---', '---', '---'),
   ...AVATARS.map((a) => row(`avatars/${a.id}.mid.glb and thumbs/${a.id}.webp`, 'Rocketbox', 'Microsoft', 'MIT', RB)),
+  row('avatars/masks/*', 'Colour regions painted from the avatar textures by scripts/masks.ts', 'this project, from Microsoft Rocketbox', 'MIT', RB),
   ...['female', 'male'].map((g) => row(`avatars/rocketbox-anims-${g}.glb`, 'Rocketbox', 'Microsoft', 'MIT', RB)),
   ...['female', 'male'].map((g) => row(`avatars/dance-${g}.glb`, 'Rocketbox dance clips, converted by codepawl', 'Microsoft', 'MIT', 'https://huggingface.co/datasets/codepawl/rocketbox-motions-glb')), '',
   '## Textures and skies', '',
