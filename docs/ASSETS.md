@@ -27,6 +27,8 @@ Licence text: `docs/licences/LICENSE-ROCKETBOX.md`. Adults only.
 | avatars/Male_Adult_15.mid.glb and thumbs/Male_Adult_15.webp | Rocketbox | Microsoft | MIT | https://github.com/ch-bas/rocketbox-threejs/releases/tag/v0.2.1 |
 | avatars/rocketbox-anims-female.glb | Rocketbox | Microsoft | MIT | https://github.com/ch-bas/rocketbox-threejs/releases/tag/v0.2.1 |
 | avatars/rocketbox-anims-male.glb | Rocketbox | Microsoft | MIT | https://github.com/ch-bas/rocketbox-threejs/releases/tag/v0.2.1 |
+| avatars/dance-female.glb | Rocketbox dance clips, converted by codepawl | Microsoft | MIT | https://huggingface.co/datasets/codepawl/rocketbox-motions-glb |
+| avatars/dance-male.glb | Rocketbox dance clips, converted by codepawl | Microsoft | MIT | https://huggingface.co/datasets/codepawl/rocketbox-motions-glb |
 
 ## Textures and skies
 
@@ -54,4 +56,4 @@ Licence text: `docs/licences/LICENSE-ROCKETBOX.md`. Adults only.
 
 ## Made in code
 
-Terrazzo and lime-wash textures, walls, doors, windows, curtains, railings, lamps and the icon.
+Terrazzo and lime-wash textures, walls, doors, windows, curtains, railings, lamps, all furniture, dishes, gifts, tools, blankets and the icon.

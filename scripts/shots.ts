@@ -30,7 +30,7 @@ await Promise.all(Array.from({ length: Math.min(2, jobs.length) }, async (_, wor
     errors = [];
     try {
       if (loaded) await page.evaluate((s) => { (window as unknown as { shoot: (q: string) => void }).shoot(s); }, query);
-      else { await page.goto(`${BASE}/dev/shot?${query}`); seen = 0; }
+      else { await page.goto(`${BASE}/dev/${process.env.PAGE ?? 'shot'}?${query}`); seen = 0; }
       await Promise.race([ // a crashed page never gets ready, so do not wait for it
         page.waitForFunction((n) => ((window as unknown as { shotReady?: number }).shotReady ?? 0) > n, seen, { timeout: 40_000 }),
         new Promise<never>((_, no) => { crash = no; }),

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { fill, goTo, inside, open, snap } from './helpers';
+import { fill, goTo, inside, open, signIn, snap } from './helpers';
 
 // A walk through every room, cut into three so they run side by side. Each starts at the front door.
 const TOURS = [
@@ -9,6 +9,7 @@ const TOURS = [
 ];
 TOURS.forEach((tour, i) => test(`walk from the front door, tour ${i + 1}`, async ({ browser }) => {
   const p = await open(browser);
+  await signIn(p);
   await fill(p, 'Asha', 'Female_Adult_01');
   await inside(p);
   expect((await snap(p)).room).toBe('entry');

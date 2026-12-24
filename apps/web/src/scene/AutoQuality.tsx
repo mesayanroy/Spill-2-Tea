@@ -1,13 +1,13 @@
 import { useFrame } from '@react-three/fiber';
 import { useRef } from 'react';
-import { chosenQuality } from '../quality';
+import { autoQuality, chosenQuality, rememberAuto } from '../quality';
 import { get, set } from '../store';
 
 const WARM_UP = 1.5, MEASURE = 2.5;
 
 /** Unless the player chose a quality, time a few seconds of real frames and step up or down from Medium. */
 export function AutoQuality() {
-  const s = useRef({ t: 0, frames: 0, done: !!chosenQuality(), moves: 0 });
+  const s = useRef({ t: 0, frames: 0, done: !!chosenQuality() || !!autoQuality(), moves: 0 });
   useFrame((_, dt) => {
     const m = s.current;
     if (m.done || !get().ready || document.hidden) return;
@@ -21,6 +21,7 @@ export function AutoQuality() {
     else if (q === 'high' && fps < 50) set({ quality: 'medium' });
     else if (q === 'medium' && fps < 38) set({ quality: 'low' });
     else m.done = true;
+    if (get().quality !== q || m.done) rememberAuto(get().quality);
     m.t = 0; m.frames = 0;
     if (++m.moves > 2) m.done = true;
   });

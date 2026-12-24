@@ -1,7 +1,7 @@
 import type { Room as LiveRoom } from 'livekit-client';
 import { get, set } from '../store';
 import { live } from '../world';
-import { api } from './session';
+import { api } from './account';
 
 let lk: LiveRoom | null = null;
 let ctx: AudioContext | null = null;
@@ -22,10 +22,10 @@ function level(a: AnalyserNode | null): number {
 const analyser = (c: AudioContext) => new AnalyserNode(c, { fftSize: 1024 });
 
 /** Voice goes through LiveKit. It is never recorded. Without keys the server returns no address and voice stays off. */
-export async function startVoice(token: string): Promise<void> {
+export async function startVoice(): Promise<void> {
   if (lk) return;
   try {
-    const r = await api<{ url: string | null; token?: string }>('voice', { token });
+    const r = await api<{ url: string | null; token?: string }>('voice');
     if (!r.url || !r.token) { set({ voice: 'unavailable' }); return; }
     set({ voice: 'connecting' });
     const { Room, RoomEvent, RemoteAudioTrack, Track } = await import('livekit-client');

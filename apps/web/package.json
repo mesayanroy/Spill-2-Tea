@@ -17,6 +17,7 @@
     "@react-three/postprocessing": "3.2.2",
     "@react-three/rapier": "2.2.0",
     "@s2t/shared": "workspace:*",
+    "@supabase/supabase-js": "2.121.0",
     "livekit-client": "2.26.3",
     "n8ao": "2.1.2",
     "postprocessing": "6.39.6",

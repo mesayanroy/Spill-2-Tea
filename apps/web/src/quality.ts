@@ -16,6 +16,10 @@ const known = (v: string | null): Quality | null => (v === 'low' || v === 'mediu
 /** An explicit choice, from the address (for tests) or remembered from the menu. */
 export const chosenQuality = (): Quality | null =>
   known(new URLSearchParams(location.search).get('quality')) ?? known(localStorage.getItem(KEY));
+/** What this machine managed last time, so it is not tried out again on every visit. */
+const AUTO = 's2t.quality.auto';
+export const autoQuality = (): Quality | null => known(localStorage.getItem(AUTO));
+export const rememberAuto = (q: Quality): void => { localStorage.setItem(AUTO, q); };
 export const rememberQuality = (q: Quality): void => { localStorage.setItem(KEY, q); };
 
 // For measuring: ?debug&set=msaa:0,ao:off changes single settings at every level.

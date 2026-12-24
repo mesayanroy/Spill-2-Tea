@@ -9,8 +9,7 @@ COPY packages/shared/package.json packages/shared/
 RUN pnpm install --frozen-lockfile --filter @s2t/server... --prod
 COPY packages/shared packages/shared
 COPY apps/server apps/server
-ENV NODE_ENV=production TRUST_PROXY=1 DATA_FILE=/data/homes.json
-VOLUME /data
+ENV NODE_ENV=production TRUST_PROXY=1
 EXPOSE 2567
 WORKDIR /app/apps/server
 CMD ["node", "--import", "tsx", "src/index.ts"]

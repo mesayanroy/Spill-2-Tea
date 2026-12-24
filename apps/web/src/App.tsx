@@ -2,23 +2,26 @@ import { Canvas } from '@react-three/fiber';
 import { Physics } from '@react-three/rapier';
 import { Suspense, useEffect } from 'react';
 import { Partner } from './avatar/Partner';
+import { Stage } from './avatar/Stage';
 import { House } from './house/House';
+import { Things } from './house/Things';
 import { Sky } from './house/Sky';
-import { enter, savedToken } from './net/session';
+import { arrive } from './net/session';
 import { Colliders, Player } from './player/Player';
 import { QUALITY } from './quality';
 import { AutoQuality } from './scene/AutoQuality';
 import { Effects } from './scene/Effects';
+import { Warmup } from './scene/Warmup';
 import { useStore } from './store';
 import { Hud } from './ui/Hud';
-import { Notice, Start } from './ui/Start';
+import { Notice, SignIn, Start } from './ui/Start';
 
 /** Tests of rules and networking run several houses at once on one graphics chip, so they ask for a plain picture. */
 const lite = new URLSearchParams(location.search).get('debug') === 'lite';
 
 export function App() {
   const phase = useStore((s) => s.phase), quality = useStore((s) => s.quality);
-  useEffect(() => { if (savedToken()) void enter(); }, []);
+  useEffect(() => { void arrive(); }, []);
   return (
     <>
       {phase === 'home' && (
@@ -30,9 +33,12 @@ export function App() {
                 <Colliders />
                 <Player />
               </Physics>
-              <Partner />
+              <Partner effects={!lite} />
+              <Stage />
+              <Things />
               <House />
               <Sky />
+              <Warmup effects={!lite} />
               {!lite && <Effects />}
               {!lite && <AutoQuality />}
             </Suspense>
@@ -40,8 +46,9 @@ export function App() {
           <Hud />
         </>
       )}
+      {(phase === 'sign_in' || phase === 'link_sent') && <SignIn />}
       {phase === 'start' && <Start />}
-      {(phase === 'entering' || phase === 'replaced' || phase === 'lost') && <Notice />}
+      {['checking', 'entering', 'asking', 'replaced', 'lost'].includes(phase) && <Notice />}
     </>
   );
 }

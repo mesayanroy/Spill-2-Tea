@@ -1,13 +1,14 @@
-import { HURRY_SPEED, WALK_SPEED, lerpAngle } from '@s2t/shared';
+import { HURRY_SPEED, WALK_SPEED, lerpAngle, spotOf, walkFactor } from '@s2t/shared';
 import { useFrame, useThree } from '@react-three/fiber';
 import { CapsuleCollider, CuboidCollider, RigidBody, useRapier, type RapierCollider } from '@react-three/rapier';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useBody } from '../avatar/useBody';
-import { sendMove } from '../net/session';
+import { aim, driveOf, held, occasion, talkOf } from '../avatar/actors';
+import { sendMove, wish } from '../net/session';
 import { toggleMute } from '../net/voice';
-import { set, useStore } from '../store';
-import { live, renderInfo } from '../world';
+import { get, useStore } from '../store';
+import { live, renderInfo, serverNow } from '../world';
 import { colliderBoxes } from './boxes';
 import { axis, bindInput, input } from './input';
 
@@ -25,7 +26,7 @@ export function Player() {
   const { gl, camera } = useThree();
   const { world } = useRapier();
   const collider = useRef<RapierCollider>(null);
-  const v = useRef({ speed: 0, vx: 0, vz: 0, eye: 1.6, bob: 0, turning: false });
+  const v = useRef({ speed: 0, vx: 0, vz: 0, eye: 1.6, bob: 0, turning: false, stood: 0, was: false, occasion: '', turn: 0, yaw: 0 });
   const controller = useMemo(() => {
     const c = world.createCharacterController(0.015);
     c.setSlideEnabled(true);
@@ -34,13 +35,47 @@ export function Player() {
 
   useEffect(() => () => { world.removeCharacterController(controller); }, [world, controller]);
   useEffect(() => bindInput(gl.domElement, toggleMute), [gl]);
-  useEffect(() => { if (body) set({ ready: true }); }, [body]);
+  useEffect(() => {
+    if (!body) return;
+    live.body.me = body; live.bodies.push(body);
+    return () => { live.body.me = null; live.bodies = live.bodies.filter((b) => b !== body); };
+  }, [body]);
 
   useEffect(() => { gl.info.autoReset = false; }, [gl]);
   useFrame((_, raw) => {
     renderInfo.current = { calls: gl.info.render.calls, triangles: gl.info.render.triangles, geometries: gl.info.memory.geometries, textures: gl.info.memory.textures };
     gl.info.reset();
     const dt = Math.min(raw, 0.05), me = live.me, s = v.current, k = (rate: number) => 1 - Math.exp(-rate * dt);
+    if (held()) {
+      const d = driveOf('me', me), a = axis(), lying = spotOf(live.seat.me)?.anchor.pose === 'lie' || d.pose?.lying !== undefined;
+      if (!s.was) { s.was = true; live.view.yaw = 0; me.speed = 0; s.vx = s.vz = 0; }
+      if (s.occasion !== occasion()) { s.occasion = occasion(); s.turn = 1.1; s.yaw = d.yaw; }
+      me.look = wrap(me.look + wrap(d.yaw - s.yaw)); // dancing turns the view with the body
+      s.yaw = d.yaw;
+      if (s.turn > 0 && !lying) {
+        const to = aim(d.yaw), near = 1 - Math.exp(-6 * dt);
+        me.look = wrap(me.look + wrap(to.look - me.look) * near); me.pitch += (to.pitch - me.pitch) * near;
+        s.turn = live.pair && serverNow() < live.pair.startAt ? 1.1 : s.turn - dt;
+        if (Math.abs(input.dx) + Math.abs(input.dy) > 12) s.turn = 0;
+      }
+      const turn = input.dx * 0.0021, up = input.dy * 0.0021, off = wrap(me.look - turn - d.yaw), reach = 1.22; // 70 degrees to each side
+      if (lying) live.view.yaw = THREE.MathUtils.clamp(live.view.yaw - turn, -reach, reach);
+      me.look = wrap(d.yaw + (Math.abs(off) > reach ? THREE.MathUtils.lerp(off, Math.sign(off) * reach, k(8)) : off));
+      me.pitch = THREE.MathUtils.clamp(me.pitch - up, -1.2, 1.1);
+      input.dx = input.dy = 0;
+      me.x = d.x; me.z = d.z; me.yaw = d.yaw; me.speed = d.speed;
+      // Walking off is the natural way to get up, unless something shared or busy is going on. X always works.
+      if (live.seat.me && !live.busy.me && !live.pair && (a.x || a.z) && performance.now() - s.stood > 600) { s.stood = performance.now(); wish('stand', { x: d.x, z: d.z }); }
+      live.route = [];
+      sendMove(performance.now());
+      camera.position.set(me.x, (s.eye += ((body?.eyeHeight ?? 1.6) - s.eye) * k(8)), me.z);
+      camera.rotation.set(me.pitch, me.look + Math.PI, 0, 'YXZ');
+      const behind = spotOf(live.seat.me)?.anchor.pose === 'stand' ? 0.2 : 0; // at a counter my own collar stays out of my eyes
+      body?.update(dt, { ...d, x: d.x - Math.sin(d.yaw) * behind, z: d.z - Math.cos(d.yaw) * behind, talk: talkOf('me') });
+      live.frames++;
+      return;
+    }
+    s.was = false; s.occasion = '';
     if (live.correct) { me.x = live.correct.x; me.z = live.correct.z; live.correct = null; }
 
     me.look = wrap(me.look - input.dx * 0.0021);
@@ -56,7 +91,7 @@ export function Player() {
 
     // Forward is (sin look, cos look); right is a quarter turn clockwise from above.
     const f = [Math.sin(me.look), Math.cos(me.look)] as const, r = [-Math.cos(me.look), Math.sin(me.look)] as const;
-    const len = Math.hypot(a.x, a.z) || 1, top = a.hurry ? HURRY_SPEED : WALK_SPEED;
+    const len = Math.hypot(a.x, a.z) || 1, top = (a.hurry ? HURRY_SPEED : WALK_SPEED) * walkFactor(get().life?.needs.energy ?? 100);
     const wx = ((f[0] * a.z + r[0] * a.x) / len) * top, wz = ((f[1] * a.z + r[1] * a.x) / len) * top;
     s.vx += (wx - s.vx) * k(10); s.vz += (wz - s.vz) * k(10);
     if (Math.hypot(s.vx, s.vz) < 0.01) s.vx = s.vz = 0;
@@ -100,8 +135,8 @@ export function Player() {
     if (body) {
       // Stand the body a little behind the eyes, so looking down shows chest, hands and feet and not the inside of the neck.
       const back = 0.13 + Math.max(0, -me.pitch) * 0.09;
-      body.root.position.set(me.x - Math.sin(me.yaw) * back, 0, me.z - Math.cos(me.yaw) * back);
-      body.update(dt, { ...me, talk: live.talk.me });
+      const d = driveOf('me', me);
+      body.update(dt, { ...d, x: d.x - Math.sin(me.yaw) * back, z: d.z - Math.cos(me.yaw) * back, talk: live.talk.me });
     }
     live.frames++;
   }, -3);

@@ -1,5 +1,5 @@
 import RAPIER from '@dimforge/rapier3d-compat';
-import { ROOM_IDS, walkRoute } from '@s2t/shared';
+import { ROOM_IDS, standingPlace, walkRoute } from '@s2t/shared';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { colliderBoxes } from './boxes';
 
@@ -15,7 +15,7 @@ describe('walking with collisions', () => {
     const stuck: string[] = [];
     for (const from of ROOM_IDS) for (const to of ROOM_IDS) {
       if (from === to) continue;
-      const start = walkRoute(from, from)[0]!;
+      const start = standingPlace(from);
       let [x, z] = [start.x, start.z];
       for (const p of walkRoute(from, to)) {
         let left = Math.hypot(p.x - x, p.z - z) / 0.1 + 40;

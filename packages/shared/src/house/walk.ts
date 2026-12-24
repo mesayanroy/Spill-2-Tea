@@ -1,37 +1,116 @@
-import { ROOMS, doorBetween, roomCentre, roomPath, type RoomId } from './plan';
+import { SOLID_OBJECTS, footprint } from '../objects/objects';
+import { HOUSE_SIZE, roomAt, roomCentre, type RoomId } from './plan';
+import { WALLS, solidSpans } from './walls';
 
-export type Waypoint = { x: number; z: number; room: RoomId };
+export type Point = { x: number; z: number };
+export type Waypoint = Point & { room: RoomId | null };
 
-/** In a room made of two rectangles, go through the middle of their shared edge, not across the corner. */
-function bend(a: Waypoint, b: Waypoint): Waypoint[] {
-  const rects = ROOMS[a.room];
-  const holds = (p: Waypoint) => rects.findIndex((r) => p.x >= r[0] && p.x <= r[2] && p.z >= r[1] && p.z <= r[3]);
-  const [r, s] = [rects[holds(a)], rects[holds(b)]];
-  if (a.room !== b.room || !r || !s || r === s) return [];
-  return [{
-    x: (Math.max(r[0], s[0]) + Math.min(r[2], s[2])) / 2,
-    z: (Math.max(r[1], s[1]) + Math.min(r[3], s[3])) / 2,
-    room: a.room,
-  }];
+const CELL = 0.15, EDGE = 3.4, CLEAR = 0.31; // a little more than the player's radius
+const NX = Math.ceil((HOUSE_SIZE.x + EDGE * 2) / CELL), NZ = Math.ceil((HOUSE_SIZE.z + EDGE * 2) / CELL);
+const px = (i: number) => -EDGE + (i + 0.5) * CELL;
+const cell = (p: Point): [number, number] => [
+  Math.min(NX - 1, Math.max(0, Math.floor((p.x + EDGE) / CELL))), Math.min(NZ - 1, Math.max(0, Math.floor((p.z + EDGE) / CELL)))];
+
+/** Solid rectangles seen from above: walls, railings and furniture. */
+function solids(): { x0: number; z0: number; x1: number; z1: number }[] {
+  const walls = WALLS.flatMap((w) => solidSpans(w).map(([a, b]) => (w.axis === 'x'
+    ? { x0: w.at - w.thickness / 2, x1: w.at + w.thickness / 2, z0: a, z1: b } : { x0: a, x1: b, z0: w.at - w.thickness / 2, z1: w.at + w.thickness / 2 })));
+  return [...walls, ...SOLID_OBJECTS.map(footprint)];
 }
-
-/** Points to walk from one room to another: before and after each door, then the room's centre. */
-export function walkRoute(from: RoomId, to: RoomId): Waypoint[] {
-  const path = roomPath(from, to);
-  if (!path) return [];
-  const out: Waypoint[] = [];
-  for (let i = 0; i + 1 < path.length; i++) {
-    const a = path[i]!, b = path[i + 1]!;
-    const d = doorBetween(a, b)!;
-    const [cx, cz] = roomCentre(a);
-    // The door's side for room a: compare using the declared order, falling back to the centre.
-    const side = Math.sign((d.axis === 'x' ? cx : cz) - d.wall) || 1;
-    const off = 0.6;
-    const p = (s: number): { x: number; z: number } =>
-      d.axis === 'x' ? { x: d.wall + s * off, z: d.centre } : { x: d.centre, z: d.wall + s * off };
-    out.push({ ...p(side), room: a }, { ...p(-side), room: b });
+let grid: Uint8Array | null = null;
+/** 0 blocked, 1 inside, 2 in the garden. */
+function floor(): Uint8Array {
+  if (grid) return grid;
+  grid = new Uint8Array(NX * NZ);
+  for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) grid[j * NX + i] = roomAt(px(i), px(j)) ? 1 : 2;
+  for (const s of solids()) {
+    const [i0, j0] = cell({ x: s.x0 - CLEAR, z: s.z0 - CLEAR }), [i1, j1] = cell({ x: s.x1 + CLEAR, z: s.z1 + CLEAR });
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const dx = Math.max(s.x0 - px(i), 0, px(i) - s.x1), dz = Math.max(s.z0 - px(j), 0, px(j) - s.z1);
+      if (Math.hypot(dx, dz) < CLEAR) grid[j * NX + i] = 0;
+    }
   }
-  const [x, z] = roomCentre(to);
-  out.push({ x, z, room: to });
-  return out.flatMap((p, i) => (i ? [...bend(out[i - 1]!, p), p] : [p]));
+  return grid;
 }
+export const isFree = (p: Point): boolean => { const [i, j] = cell(p); return floor()[j * NX + i] !== 0; };
+
+/** The closest place to stand near a point. */
+export function freeNear(p: Point): Point {
+  if (isFree(p)) return p;
+  const g = floor(), [ci, cj] = cell(p), want = roomAt(p.x, p.z);
+  let best: Point | null = null, far = Infinity;
+  for (let r = 1; r < 24 && (!best || r * CELL < far + CELL); r++)
+    for (let j = Math.max(0, cj - r); j <= Math.min(NZ - 1, cj + r); j++) for (let i = Math.max(0, ci - r); i <= Math.min(NX - 1, ci + r); i++) {
+      if (!g[j * NX + i]) continue;
+      const q = { x: px(i), z: px(j) }, d = Math.hypot(q.x - p.x, q.z - p.z);
+      if (d < far && roomAt(q.x, q.z) === want) { far = d; best = q; }
+    }
+  return best ?? p;
+}
+
+function clearLine(a: Point, b: Point): boolean {
+  const n = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / (CELL / 2));
+  for (let k = 0; k <= n; k++) if (!isFree({ x: a.x + ((b.x - a.x) * k) / n, z: a.z + ((b.z - a.z) * k) / n })) return false;
+  return true;
+}
+
+let latest: { s: number; prev: Int32Array } | null = null;
+/** The cheapest way from one cell to every other. Kept for the next question from the same place. */
+function searchFrom(s: number): Int32Array {
+  if (latest?.s === s) return latest.prev;
+  const g = floor(), cost = new Float32Array(NX * NZ).fill(Infinity), prev = new Int32Array(NX * NZ).fill(-1);
+  const heap: [number, number][] = [[0, s]]; // a plain binary heap of [cost, cell]
+  cost[s] = 0;
+  while (heap.length) {
+    const [f, n] = heap[0]!, last = heap.pop()!;
+    if (heap.length) {
+      let k = 0;
+      for (;;) {
+        let c = 2 * k + 1;
+        if (c >= heap.length) break;
+        if (c + 1 < heap.length && heap[c + 1]![0] < heap[c]![0]) c++;
+        if (heap[c]![0] >= last[0]) break;
+        heap[k] = heap[c]!; k = c;
+      }
+      heap[k] = last;
+    }
+    if (f > cost[n]! + 1e-3) continue;
+    const i = n % NX, j = (n - i) / NX;
+    for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+      const a = i + di, b = j + dj, m = b * NX + a;
+      if ((!di && !dj) || a < 0 || b < 0 || a >= NX || b >= NZ || !g[m]) continue;
+      if (di && dj && (!g[j * NX + a] || !g[b * NX + i])) continue; // no cutting corners
+      const c = f + (di && dj ? Math.SQRT2 : 1) * (g[m] === 2 ? 5 : 1); // stay indoors when there is a choice
+      if (c >= cost[m]! - 1e-3) continue;
+      cost[m] = c; prev[m] = n;
+      const item: [number, number] = [c, m];
+      let k = heap.push(item) - 1;
+      while (k > 0) { const p = (k - 1) >> 1; if (heap[p]![0] <= c) break; heap[k] = heap[p]!; k = p; }
+      heap[k] = item;
+    }
+  }
+  latest = { s, prev };
+  return prev;
+}
+
+/** The way from one point to another around walls and furniture, as straight stretches. Empty when there is none. */
+export function findPath(from: Point, to: Point): Point[] {
+  const start = freeNear(from), end = freeNear(to);
+  const [si, sj] = cell(start), [ei, ej] = cell(end), s = sj * NX + si, e = ej * NX + ei;
+  const prev = searchFrom(s);
+  if (e !== s && prev[e] === -1) return [];
+  const cells: Point[] = [end];
+  for (let n = prev[e]!; n >= 0; n = prev[n]!) cells.unshift({ x: px(n % NX), z: px(Math.floor(n / NX)) });
+  const out: Point[] = [];
+  for (let k = 0; k < cells.length - 1;) { // pull the string tight
+    let far = k + 1;
+    for (let q = k + 2; q < cells.length && clearLine(cells[k]!, cells[q]!); q++) far = q;
+    out.push(cells[far]!); k = far;
+  }
+  return out.length ? out : [end];
+}
+
+export const standingPlace = (room: RoomId): Point => { const [x, z] = roomCentre(room); return freeNear({ x, z }); };
+/** Points to walk from the middle of one room to the middle of another. */
+export const walkRoute = (from: RoomId, to: RoomId): Waypoint[] =>
+  findPath(standingPlace(from), standingPlace(to)).map((p) => ({ ...p, room: roomAt(p.x, p.z) }));

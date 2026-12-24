@@ -1,7 +1,30 @@
 import { AVATARS, CODE_LENGTH, normaliseCode } from '@s2t/shared';
 import { useState, type FormEvent } from 'react';
-import { createHome, enter, joinHome } from '../net/session';
-import { useStore } from '../store';
+import { isLocal, signIn, signInWithGoogle, signOut } from '../net/account';
+import { arrive, createHome, enter, joinHome } from '../net/session';
+import { set, useStore } from '../store';
+
+export function SignIn() {
+  const phase = useStore((s) => s.phase), lost = useStore((s) => s.error);
+  const [email, setEmail] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(lost);
+  const run = async (f: () => Promise<unknown>) => { setBusy(true); setError(null); try { await f(); } catch (e) { setError((e as Error).message); } setBusy(false); };
+  return (
+    <main className="start">
+      <header><h1>Spill 2 Tea</h1><p>One house. Two cities.</p></header>
+      {error && <p className="error" role="alert">{error}</p>}
+      {phase === 'link_sent' ? <p>We sent a link to {email || 'your address'}. Open it on this device to come in.</p> : (
+        <form onSubmit={(e) => { e.preventDefault(); void run(async () => { if ((await signIn(email)) === 'in') await arrive(); else set({ phase: 'link_sent' }); }); }}>
+          <label>Your email<input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus autoComplete="email" /></label>
+          {isLocal && <p className="quiet">This is a private test server. It signs you in without checking the address.</p>}
+          <div className="choices">
+            <button className="primary" disabled={busy}>{isLocal ? 'Sign in' : 'Send me a link'}</button>
+            {!isLocal && <button type="button" onClick={() => void run(signInWithGoogle)}>Continue with Google</button>}
+          </div>
+        </form>
+      )}
+    </main>
+  );
+}
 
 export function Start() {
   const lost = useStore((s) => s.error);
@@ -18,7 +41,7 @@ export function Start() {
     if (!avatar) { setError('Choose who you want to be.'); return; }
     if (!adult) { setError('Please confirm that you are 18 or over.'); return; }
     setBusy(true); setError(null);
-    try { await (mode === 'create' ? createHome(name, avatar) : joinHome(code, name, avatar)); }
+    try { await (mode === 'create' ? createHome({ name, avatar }) : joinHome(code, { name, avatar })); }
     catch (err) { setError((err as Error).message); setBusy(false); }
   };
 
@@ -33,6 +56,7 @@ export function Start() {
         <div className="choices">
           <button className="primary" onClick={() => setMode('create')}>Create our home</button>
           <button onClick={() => setMode('join')}>I have a room code</button>
+          <button onClick={() => void signOut().then(() => { set({ phase: 'sign_in', error: null }); })}>Sign out</button>
         </div>
       ) : (
         <form onSubmit={(e) => void submit(e)}>
@@ -71,7 +95,8 @@ export function Notice() {
   const { phase, error } = useStore();
   return (
     <main className="start notice">
-      {phase === 'entering' && <p>Opening the door…</p>}
+      {(phase === 'entering' || phase === 'checking') && <p>Opening the door…</p>}
+      {phase === 'asking' && <><h1>You are at the door</h1><p>Your partner has been asked to let you in. This page opens by itself.</p></>}
       {phase === 'replaced' && <><h1>You are home in another window</h1><p>The house is open somewhere else with your key.</p><button className="primary" onClick={() => void enter()}>Use this window</button></>}
       {phase === 'lost' && <><h1>The connection dropped</h1><p>{error ?? 'Your place in the house is kept.'}</p><button className="primary" onClick={() => void enter()}>Go back in</button></>}
     </main>

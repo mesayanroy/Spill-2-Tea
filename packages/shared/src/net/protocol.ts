@@ -37,7 +37,45 @@ export const CODE_REPLACED = 4100;
 export type PlayerView = {
   name: string; avatar: string; x: number; y: number; z: number; yaw: number; look: number; pitch: number;
   speed: number; motion: string; t: number; online: boolean;
+  /** "object/anchor" while sitting, lying or standing at something. */
+  seat: string;
+  /** Thing in their hands, or empty. */
+  carry: string; busy: string;
 };
+/** A gift or a dish somewhere in the house. `place` is an object id, or empty while someone carries it. */
+export type ThingView = { kind: 'gift' | 'dish'; place: string; by: string; to: string; dirty: boolean };
+/** The shared moment of two people. Times are the server's clock in milliseconds. */
+export type PairView = {
+  id: string; action: string; a: string; b: string; object: string; x: number; z: number; yaw: number;
+  askedAt: number; startAt: number; stopAt: number;
+};
+export type CookView = { recipe: string; step: number; stepAt: number; chop: string; stir: string };
+
+const id = z.string().min(1).max(64);
+/** Everything a player can want. Intentions only: no message carries an amount of anything. */
+export const Wish = {
+  use: z.object({ object: id, verb: id }),
+  stand: z.object({ x: coord, z: coord }),
+  ask: z.object({ action: id, object: id.optional() }),
+  answer: z.object({ id, yes: z.boolean() }),
+  take: z.object({ thing: id }),
+  open: z.object({ thing: id }),
+  buy: z.object({ item: id, key: id }),
+  wrap: z.object({ owned: id, card: z.string().trim().max(200) }),
+  react: z.object({ kind: z.enum(['gift', 'meal']), id, reaction: z.enum(['loved', 'nice', 'not_for_me']) }),
+  work_done: z.object({ session: id, answers: z.array(z.array(z.string().max(300)).max(12)).max(6) }),
+  cook_step: z.object({ step: z.number().int().min(0).max(20), score: z.number().finite().min(0).max(1) }),
+  mood: z.object({ mood: z.enum(['rough', 'fine', 'good']) }),
+  admit: z.object({ id, yes: z.boolean() }),
+} as const;
+export type WishName = keyof typeof Wish;
+export type WishOf<K extends WishName> = z.infer<(typeof Wish)[K]>;
+export const MOODS = { rough: 25, fine: 60, good: 85 } as const;
+
+export type Doorstep = { code: string | null; asking: { id: string; name: string; avatar: string } | null };
+export type Asked = { id: string; action: string; text: string; until: number };
+export type WorkResult = { pay: number; quality: number; notes: { title: string; score: number; why: string }[] };
+export type Unwrapped = { gift: string; from: string; item: string; card: string };
 
 export const WALK_SPEED = 1.35;
 /** There is no run clip in the avatar set, and a walk played faster than this looks silly. */

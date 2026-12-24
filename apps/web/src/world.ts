@@ -1,8 +1,11 @@
-import type { Pose, RoomId } from '@s2t/shared';
+import type { CookView, PairView, Pose, RoomId, ThingView } from '@s2t/shared';
+import type { Body } from './avatar/Body';
 
 /** Live values read and written every frame. Kept out of React on purpose. */
 export const live = {
   me: { x: 41.6, y: 0, z: 20.3, yaw: Math.PI, look: Math.PI, pitch: 0, speed: 0 } as Pose,
+  /** Looking around while lying down, relative to where the pillow faces. */
+  view: { yaw: 0 },
   partner: null as Pose | null,
   /** The moment the partner's pose above was worked out for. */
   partnerAt: 0,
@@ -14,10 +17,22 @@ export const live = {
   talk: { me: 0, partner: 0 },
   /** Set by the server when a move was refused. */
   correct: null as { x: number; z: number } | null,
+  /** "object/anchor" for each, and what they are doing or carrying. */
+  seat: { me: '', partner: '' }, busy: { me: '', partner: '' }, carry: { me: '', partner: '' },
+  /** The moment the two are sharing, or null. */
+  pair: null as PairView | null,
+  cook: null as CookView | null,
+  things: new Map<string, ThingView>(), thingsVersion: '', partnerId: '',
+  /** Add this to Date.now() for the server's clock. */
+  clock: 0,
   /** Waypoints for the test autopilot. */
   route: [] as { x: number; z: number }[],
+  /** Bodies now in the house, for blankets and mirrors. */
+  bodies: [] as Body[], body: { me: null as Body | null, partner: null as Body | null },
   frames: 0,
 };
 
 /** Counts for the whole previous frame, shadows and effects included. For the performance script. */
 export const renderInfo = { current: { calls: 0, triangles: 0, geometries: 0, textures: 0 } };
+
+export const serverNow = (): number => Date.now() + live.clock;

@@ -101,6 +101,35 @@ export const floorMaterial = (id: FloorTex, scale: number, tint = '#ffffff'): TH
     ? new THREE.MeshStandardMaterial({ map: terrazzo(), roughness: 0.42, color: new THREE.Color(tint).multiplyScalar(0.72) })
     : pbr(id, scale, { color: new THREE.Color(tint).multiplyScalar(id === 'painted_plaster_wall' ? 1.4 : id === 'laminate_floor_02' ? 1.35 : 1.15), roughness: 0.95, normalScale: new THREE.Vector2(0.6, 0.6) }));
 
+/** Woven cloth, drawn once and tinted. */
+function weave(): THREE.Texture {
+  const hit = cache.get('weave');
+  if (hit) return hit;
+  const S = 128, c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d')!;
+  let seed = 5;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+  g.fillStyle = '#e6e6e6';
+  g.fillRect(0, 0, S, S);
+  for (let y = 0; y < S; y += 4) for (let x = 0; x < S; x += 4) {
+    const over = (x + y) % 8 === 0, v = Math.round((over ? 238 : 206) + rnd() * 18);
+    g.fillStyle = `rgb(${v},${v},${v})`;
+    g.fillRect(x, y, over ? 4 : 3, over ? 3 : 4);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.setScalar(1 / 0.16);
+  t.anisotropy = 8;
+  t.colorSpace = THREE.SRGBColorSpace;
+  cache.set('weave', t);
+  return t;
+}
+export const fabric = (hex: string): THREE.MeshStandardMaterial => once(`fabric ${hex}`, () => new THREE.MeshStandardMaterial({ color: hex, map: weave(), bumpMap: weave(), bumpScale: 0.6, roughness: 1 }));
+export const paint = (hex: string, roughness = 0.5, metalness = 0): THREE.MeshStandardMaterial => once(`paint ${hex} ${roughness} ${metalness}`, () => new THREE.MeshStandardMaterial({ color: hex, roughness, metalness }));
+export const glow = (hex: string, power = 1): THREE.MeshStandardMaterial => once(`glow ${hex} ${power}`, () => new THREE.MeshStandardMaterial({ color: hex, emissive: hex, emissiveIntensity: power, roughness: 0.4 }));
+export const stoneTop = (): THREE.MeshStandardMaterial => once('stone top', () => pbr('marble_01', 1.4, { color: '#efe8dc', roughness: 0.45 }));
+
 export const M = {
   get ceiling() { return once('ceiling', () => new THREE.MeshStandardMaterial({ color: '#f4eee3', roughness: 0.95, shadowSide: THREE.DoubleSide })); },
   get trim() { return once('trim', () => new THREE.MeshStandardMaterial({ color: '#efe7d9', roughness: 0.55 })); },

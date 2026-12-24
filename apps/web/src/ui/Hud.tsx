@@ -1,9 +1,14 @@
-import { ROOM_INFO, type RoomId } from '@s2t/shared';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { say, unsay } from '../net/session';
+import { LEVELS, ROOM_INFO, type RoomId } from '@s2t/shared';
+import { useEffect, useReducer, useRef, useState, type FormEvent } from 'react';
+import { askLabel, say, unsay, wish } from '../net/session';
+import { look, withPartner } from '../player/focus';
+import { choose, closeWheel, wheel } from '../player/input';
+import { taken } from '../avatar/moment';
+import { live, serverNow } from '../world';
+import { Cooking } from './Cooking';
+import { Panels } from './Panels';
 import { toggleMute } from '../net/voice';
 import { set, useStore } from '../store';
-import { live } from '../world';
 
 const VOICE = {
   off: 'Voice is off', connecting: 'Voice is connecting', on: 'Mic on', muted: 'Mic muted',
@@ -17,28 +22,130 @@ export function Hud() {
   return (
     <div className="hud">
       {!s.ready && <div className="veil"><p>Opening the door…</p></div>}
+      <Curtain />
       <div className="dot" />
+      <Looking />
+      <Life />
+      <Asking />
+      <Cooking />
+      <Note />
+      <Ring />
+      <Panels />
       <div key={room ?? 'garden'} className="roomname">{room ? ROOM_INFO[room].name : 'Garden'}</div>
       <div className="status">
         {s.reconnecting && <p className="warn">Reconnecting…</p>}
         <p data-testid="partner">{s.partner ? `${s.partner.name} is ${s.partner.online ? 'home' : 'reconnecting'}` : 'Your partner is not home yet'}</p>
         <button data-testid="voice" onClick={toggleMute} disabled={s.voice !== 'on' && s.voice !== 'muted'}>{VOICE[s.voice]}</button>
       </div>
-      {s.code && !s.partner && (
+      {s.door.asking ? (
+        <div className="invite" role="alertdialog" aria-label="Someone is at the door">
+          <p>{s.door.asking.name} is at the door with your code.</p>
+          <div className="choices"><button className="primary" onClick={() => wish('admit', { id: s.door.asking!.id, yes: true })}>Let them in</button><button onClick={() => wish('admit', { id: s.door.asking!.id, yes: false })}>I do not know them</button></div>
+        </div>
+      ) : s.door.code && !s.partner && (
         <div className="invite">
           <p>Give this code to your partner</p>
-          <strong data-testid="code">{s.code}</strong>
-          <small>It works once, for 48 hours.</small>
+          <strong data-testid="code">{s.door.code}</strong>
+          <small>It works once, for 48 hours. You will be asked before anyone comes in.</small>
         </div>
       )}
-      {!s.locked && !s.chatOpen && s.ready && <p className="hint">Click to look around</p>}
-      {s.help && (
+      {!s.locked && !s.chatOpen && !s.panel && s.ready && <p className="hint">Click to look around</p>}
+      {s.help && !s.panel && (
         <dl className="help">
           <dt>W A S D</dt><dd>walk</dd><dt>Mouse</dt><dd>look</dd><dt>Shift</dt><dd>hurry</dd>
-          <dt>T</dt><dd>chat</dd><dt>V</dt><dd>mute</dd><dt>H</dt><dd>hide this card</dd>
+          <dt>E</dt><dd>use, hold for more</dd><dt>Q</dt><dd>your partner</dd><dt>X</dt><dd>stop, always</dd>
+          <dt>B</dt><dd>your things</dd><dt>T</dt><dd>chat</dd><dt>V</dt><dd>mute</dd><dt>H</dt><dd>hide this card</dd>
         </dl>
       )}
       <Chat />
+    </div>
+  );
+}
+
+/** Eyes closing: softly for a kiss, and for a night's sleep, which opens again on the morning. */
+function Curtain() {
+  const ref = useRef<HTMLDivElement>(null), { moment } = useStore(), night = moment === 'sleep' || moment === 'sleep_back', kiss = moment?.startsWith('kiss');
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || (!night && !kiss)) return;
+    let id = 0;
+    const go = () => {
+      const p = live.pair, t = p ? (serverNow() - p.startAt) / 1000 : 0, ramp = (a: number, b: number) => Math.min(1, Math.max(0, (t - a) / (b - a)));
+      const shut = !p ? 0 : night ? ramp(5, 8) * (1 - ramp(12, 15)) : Math.min(1, Math.max(0, (taken(p, serverNow()) - 0.35) / 0.4)); // shut before the faces touch
+      el.style.opacity = String(shut);
+      el.dataset.morning = String(night && t > 9.5 && t < 16);
+      id = requestAnimationFrame(go);
+    };
+    go();
+    return () => { cancelAnimationFrame(id); el.style.opacity = '0'; };
+  }, [night, kiss]);
+  return <div ref={ref} className={night ? 'curtain night' : 'curtain'} aria-hidden>{night && <p>Good morning</p>}</div>;
+}
+
+/** What E and Q would do right now. */
+function Looking() {
+  const [text, setText] = useState<{ name: string; main: string; more: boolean; q: string } | null>(null);
+  const { moment, seated, busy, panel } = useStore();
+  useEffect(() => {
+    const t = setInterval(() => {
+      const f = look(), p = withPartner();
+      setText((was) => { const next = f || p ? { name: f?.name ?? '', main: f?.choices[0]!.label ?? '', more: (f?.choices.length ?? 0) > 1, q: p?.name ?? '' } : null; return JSON.stringify(was) === JSON.stringify(next) ? was : next; });
+    }, 120);
+    return () => { clearInterval(t); };
+  }, []);
+  if (panel) return null;
+  if (moment || busy) return <p className="looking"><kbd>X</kbd> {moment ? 'let go' : 'stop'}</p>;
+  return (
+    <div className="looking" data-testid="looking">
+      {text?.main && <p><b>{text.name}</b> <kbd>E</kbd> {text.main}{text.more && <small> hold for more</small>}</p>}
+      {text?.q && <p><kbd>Q</kbd> {text.q}</p>}
+      {seated && <p><kbd>X</kbd> get up</p>}
+    </div>
+  );
+}
+
+function Life() {
+  const life = useStore((s) => s.life);
+  if (!life) return null;
+  const need = ([['energy', 'Tired'], ['food', 'Hungry'], ['hygiene', 'Could use a wash']] as const).filter(([k]) => life.needs[k] < 30).map(([, t]) => t);
+  return (
+    <div className="life">
+      <div className="love" role="meter" aria-label="Love" aria-valuenow={Math.round(life.bond)} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${life.bond}%` }} /></div>
+      <p><span data-testid="coins">{life.coins}</span> coins, <span data-testid="hearts">{life.hearts}</span> hearts. {LEVELS[life.level]!.name}</p>
+      {need.length > 0 && <p className="warn">{need.join('. ')}</p>}
+    </div>
+  );
+}
+
+function Asking() {
+  const { asked, waiting } = useStore();
+  if (asked) return (
+    <div className="asked" role="alertdialog" aria-label="A request" data-testid="asked">
+      <p>{asked.text}</p>
+      <div className="choices"><button className="primary" onClick={() => { wish('answer', { id: asked.id, yes: true }); set({ asked: null }); }}>Yes <kbd>Y</kbd></button><button onClick={() => { wish('answer', { id: asked.id, yes: false }); set({ asked: null }); }}>Not now <kbd>N</kbd></button></div>
+    </div>
+  );
+  return waiting ? <div className="asked"><p>{askLabel(waiting.action)}? Waiting for their answer. <kbd>X</kbd> never mind</p></div> : null;
+}
+
+function Note() {
+  const note = useStore((s) => s.note);
+  return <div className="note" role="status">{note && <p key={note.id}>{note.text}</p>}</div>;
+}
+
+function Ring() {
+  const [, draw] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => { wheel.listeners.add(draw); return () => { wheel.listeners.delete(draw); }; }, []);
+  const w = wheel.now;
+  if (!w) return null;
+  const n = w.choices.length, R = n > 7 ? 11 : 9;
+  return (
+    <div className="ring" role="menu" aria-label={w.name}>
+      <button className="hub" onClick={closeWheel}>{w.name}</button>
+      {w.choices.map((c, i) => {
+        const a = (i / n) * Math.PI * 2;
+        return <button key={c.label} role="menuitem" className={i === w.picked ? 'on' : ''} style={{ left: `calc(50% + ${Math.sin(a) * R * 1.35}rem)`, top: `calc(50% - ${Math.cos(a) * R * 0.92}rem)` }} onClick={() => { choose(i); }}>{i < 9 && <kbd>{i + 1}</kbd>} {c.label}</button>;
+      })}
     </div>
   );
 }

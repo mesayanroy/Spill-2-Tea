@@ -9,6 +9,8 @@ await page.addInitScript('window.__name = (f) => f'); // tsx wraps named functio
 let bytes = 0;
 page.on('requestfinished', (r) => { void r.sizes().then((z) => { bytes += z.responseBodySize; }).catch(() => {}); });
 await page.goto(`${BASE}/?debug&quality=${process.argv[2] ?? 'medium'}&set=${process.argv[4] ?? ''}`);
+await page.getByLabel('Your email').fill(`perf${Date.now()}@example.test`);
+await page.getByRole('button', { name: 'Sign in' }).click();
 await page.getByRole('button', { name: 'Create our home' }).click();
 await page.getByLabel('Your name').fill('Perf');
 await page.locator('input[value=Female_Adult_08]').check({ force: true });

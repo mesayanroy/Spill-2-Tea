@@ -1,22 +1,33 @@
-import type { ChatLine } from '@s2t/shared';
+import type { Asked, ChatLine, Doorstep, JobId, LifeView, TaskView, Unwrapped, WorkResult } from '@s2t/shared';
 import { create } from 'zustand';
-import { chosenQuality, type Quality } from './quality';
+import { autoQuality, chosenQuality, type Quality } from './quality';
 
-export type Phase = 'start' | 'entering' | 'home' | 'replaced' | 'lost';
+export type Phase = 'checking' | 'sign_in' | 'link_sent' | 'start' | 'asking' | 'entering' | 'home' | 'replaced' | 'lost';
 export type Partner = { name: string; avatar: string; online: boolean };
 export type Tod = 'dawn' | 'day' | 'golden' | 'night';
 
+export type Panel = 'shop' | 'wrap' | 'bag' | 'work' | 'result' | 'unwrapped' | 'rate' | 'menu' | null;
 type State = {
   phase: Phase; error: string | null; reconnecting: boolean;
-  memberId: string | null; name: string; avatar: string; code: string | null;
+  memberId: string | null; name: string; avatar: string;
   partner: Partner | null; chat: ChatLine[]; chatOpen: boolean; unread: number;
   voice: 'off' | 'connecting' | 'on' | 'muted' | 'denied' | 'unavailable';
   tod: Tod; quality: Quality; locked: boolean; help: boolean; ready: boolean;
+  life: LifeView | null; door: Doorstep; panel: Panel; note: { text: string; id: number } | null;
+  asked: Asked | null; waiting: { id: string; action: string; until: number } | null;
+  /** What the two are doing together now, for the screen. */
+  moment: string | null; seated: boolean; busy: string; cooking: { recipe: string; step: number; stepAt: number; mine: boolean } | null;
+  work: { session: string; job: JobId; tasks: TaskView[] } | null; result: WorkResult | null; unwrapped: Unwrapped | null; rate: { meal: string; cook: string } | null;
 };
 
 export const useStore = create<State>(() => ({
-  phase: 'start', error: null, reconnecting: false, memberId: null, name: '', avatar: '', code: null,
-  partner: null, chat: [], chatOpen: false, unread: 0, voice: 'off', tod: 'golden', quality: chosenQuality() ?? 'medium', locked: false, help: true, ready: false,
+  phase: 'checking', error: null, reconnecting: false, memberId: null, name: '', avatar: '',
+  partner: null, chat: [], chatOpen: false, unread: 0, voice: 'off', tod: 'golden', quality: chosenQuality() ?? autoQuality() ?? 'medium', locked: false, help: true, ready: false,
+  life: null, door: { code: null, asking: null }, panel: null, note: null, asked: null, waiting: null, moment: null, seated: false, busy: '', cooking: null, work: null, result: null, unwrapped: null, rate: null,
 }));
 export const set = useStore.setState;
 export const get = useStore.getState;
+
+let notes = 0;
+/** A line at the bottom of the screen that fades by itself. */
+export const tell = (text: string): void => { set({ note: { text, id: ++notes } }); };

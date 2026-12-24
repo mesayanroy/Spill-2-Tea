@@ -1,34 +1,70 @@
 import { get, set } from '../store';
+import { stopAll, wish } from '../net/session';
+import { look, withPartner, type Choice, type Focus } from './focus';
 
 const keys = new Set<string>();
 export const input = { dx: 0, dy: 0 };
 const typing = () => /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName ?? '');
+const still = () => !!get().panel || !!wheel.now;
 
-export const axis = (): { x: number; z: number; hurry: boolean } => ({
+export const axis = (): { x: number; z: number; hurry: boolean } => (still() ? { x: 0, z: 0, hurry: false } : {
   x: (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0),
   z: (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0),
   hurry: keys.has('ShiftLeft') || keys.has('ShiftRight'),
 });
 
+/** The ring of choices: hold the key, push the mouse towards one, let go. Or press its number. */
+export type Wheel = { name: string; choices: Choice[]; picked: number };
+export const wheel = { now: null as Wheel | null, key: '', x: 0, y: 0, listeners: new Set<() => void>() };
+const show = (w: Wheel | null, key = '') => { wheel.now = w; wheel.key = key; wheel.x = wheel.y = 0; for (const f of wheel.listeners) f(); };
+export const openWheel = (f: Focus | null, key: string): void => { if (f?.choices.length) show({ name: f.name, choices: f.choices, picked: -1 }, key); };
+export const choose = (i: number): void => { const c = wheel.now?.choices[i]; show(null); c?.run(); };
+export const closeWheel = (): void => { show(null); };
+function push(dx: number, dy: number) {
+  const w = wheel.now!;
+  wheel.x = Math.max(-90, Math.min(90, wheel.x + dx)); wheel.y = Math.max(-90, Math.min(90, wheel.y + dy));
+  const picked = Math.hypot(wheel.x, wheel.y) < 28 ? -1 : Math.round((Math.atan2(wheel.x, -wheel.y) / (Math.PI * 2) + 1) * w.choices.length) % w.choices.length;
+  if (picked !== w.picked) { wheel.now = { ...w, picked }; for (const f of wheel.listeners) f(); }
+}
+
 export function bindInput(canvas: HTMLElement, onMute: () => void): () => void {
+  let held = 0;
   const down = (e: KeyboardEvent) => {
     if (typing()) return;
+    const s = get();
+    if (e.code === 'Escape' && (s.panel || wheel.now)) { if (s.panel !== 'work') set({ panel: null }); closeWheel(); return; }
+    if (e.repeat) return;
+    if (e.code === 'KeyX') { closeWheel(); if (s.panel === 'work') set({ panel: null, work: null }); stopAll(); return; }
+    if (s.asked && (e.code === 'KeyY' || e.code === 'KeyN')) { wish('answer', { id: s.asked.id, yes: e.code === 'KeyY' }); set({ asked: null }); return; }
+    const digit = /^Digit([1-9])$/.exec(e.code);
+    if (wheel.now && digit) { choose(Number(digit[1]) - 1); return; }
+    if (s.panel) return;
     keys.add(e.code);
     if (e.code === 'KeyT') { e.preventDefault(); keys.clear(); document.exitPointerLock(); set({ chatOpen: true, unread: 0 }); }
-    if (e.code === 'KeyV' && !e.repeat) onMute();
-    if (e.code === 'KeyH' && !e.repeat) set({ help: !get().help });
+    if (e.code === 'KeyV') onMute();
+    if (e.code === 'KeyH') set({ help: !s.help });
+    if (e.code === 'KeyB') { document.exitPointerLock(); keys.clear(); set({ panel: 'bag' }); }
+    if (e.code === 'KeyE' && !wheel.now) { const f = look(); if (f) held = window.setTimeout(() => { held = 0; openWheel(look(), 'KeyE'); }, f.choices.length > 1 ? 280 : 1e7); }
+    if (e.code === 'KeyQ') { if (wheel.now) closeWheel(); else openWheel(withPartner(), 'KeyQ'); }
   };
-  const up = (e: KeyboardEvent) => keys.delete(e.code);
+  const up = (e: KeyboardEvent) => {
+    keys.delete(e.code);
+    if (wheel.now && e.code === wheel.key && wheel.now.picked >= 0) { choose(wheel.now.picked); return; } // with nothing picked it stays open for the numbers
+    if (e.code === 'KeyE' && held) { clearTimeout(held); held = 0; look()?.choices[0]?.run(); }
+  };
   const blur = () => keys.clear();
-  const move = (e: MouseEvent) => { if (document.pointerLockElement === canvas) { input.dx += e.movementX; input.dy += e.movementY; } };
+  const move = (e: MouseEvent) => {
+    if (document.pointerLockElement !== canvas) return;
+    if (wheel.now) push(e.movementX, e.movementY); else { input.dx += e.movementX; input.dy += e.movementY; }
+  };
   const lock = () => set({ locked: document.pointerLockElement === canvas });
-  const click = () => { if (!document.pointerLockElement) void Promise.resolve(canvas.requestPointerLock()).catch(() => {}); };
+  const click = () => { if (wheel.now) { if (wheel.now.picked >= 0) choose(wheel.now.picked); else closeWheel(); return; } if (!document.pointerLockElement) void Promise.resolve(canvas.requestPointerLock()).catch(() => {}); };
   addEventListener('keydown', down); addEventListener('keyup', up); addEventListener('blur', blur);
   document.addEventListener('mousemove', move); document.addEventListener('pointerlockchange', lock);
   canvas.addEventListener('click', click);
   return () => {
     removeEventListener('keydown', down); removeEventListener('keyup', up); removeEventListener('blur', blur);
     document.removeEventListener('mousemove', move); document.removeEventListener('pointerlockchange', lock);
-    canvas.removeEventListener('click', click); keys.clear();
+    canvas.removeEventListener('click', click); keys.clear(); clearTimeout(held); closeWheel();
   };
 }

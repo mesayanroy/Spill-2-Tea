@@ -1,7 +1,13 @@
 import { Room, type Client, type Deferred } from '@colyseus/core';
 import { schema, t, type SchemaType } from '@colyseus/schema';
-import { CODE_REPLACED, ChatMsg, MoveMsg, RECONNECT_SECONDS, moveAllowed, type ChatLine } from '@s2t/shared';
+import {
+  ASK_RANGE, ASK_SECONDS, CODE_REPLACED, ChatMsg, EXIT_SEC, HURRY_SPEED, LOW_MOOD, MOODS, MoveMsg, PAIRS, POSES, REACH, RECIPES, RECONNECT_SECONDS, VERBS, Wish,
+  freeNear, isPair, mealQuality, moveAllowed, objectById, reach, roleSpot, roomAt, spotOf, standingPlace, toHouse,
+  type Asked, type ChatLine, type Doorstep, type HouseObject, type PairId, type PairView, type VerbId, type WishName, type WishOf,
+} from '@s2t/shared';
 import { randomUUID } from 'node:crypto';
+import type { Accounts } from './accounts';
+import { Refused, type Life } from './life';
 
 export const Player = schema({
   name: t.string().default(''), avatar: t.string().default(''),
@@ -11,18 +17,31 @@ export const Player = schema({
   /** Sender's clock for the last move, in milliseconds. */
   t: t.number().default(0),
   online: t.boolean().default(true),
+  seat: t.string().default(''), carry: t.string().default(''), busy: t.string().default(''),
 }, 'Player');
 export type Player = SchemaType<typeof Player>;
-
-export const HomeState = schema({ players: t.map(Player), now: t.number().default(0) }, 'HomeState');
+export const Thing = schema({ kind: t.string().default('gift'), place: t.string().default(''), by: t.string().default(''), to: t.string().default(''), dirty: t.boolean().default(false) }, 'Thing');
+export type Thing = SchemaType<typeof Thing>;
+export const Pair = schema({
+  id: t.string().default(''), action: t.string().default(''), a: t.string().default(''), b: t.string().default(''), object: t.string().default(''),
+  x: t.number().default(0), z: t.number().default(0), yaw: t.number().default(0),
+  askedAt: t.number().default(0), startAt: t.number().default(0), stopAt: t.number().default(0),
+}, 'Pair');
+export const Cook = schema({ recipe: t.string().default(''), step: t.number().default(0), stepAt: t.number().default(0), chop: t.string().default(''), stir: t.string().default('') }, 'Cook');
+export const HomeState = schema({ players: t.map(Player), things: t.map(Thing), pair: Pair, cook: Cook, now: t.number().default(0) }, 'HomeState');
 export type HomeState = SchemaType<typeof HomeState>;
 
 export type SeatAuth = { memberId: string; homeId: string; name: string; avatar: string };
 type HomeClient = Client<{ auth: SeatAuth }>;
+type Place = { x: number; z: number; yaw: number; look: number };
+type Handler<K extends WishName> = (me: string, p: Player, m: WishOf<K>, client: HomeClient) => void | Promise<void>;
 
 const SPAWNS = [{ x: 41.6, z: 20.3 }, { x: 40.4, z: 20.3 }];
+const SURFACE_ROOM = 4;
 
 export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
+  static accounts: Accounts;
+  static life: Life;
   override maxClients = 2;
   override patchRate = 40;
   override seatReservationTimeout = 10;
@@ -33,44 +52,419 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
   private replacing = new Set<string>();
   private lastMove = new Map<string, number>();
   private lastChat = new Map<string, number[]>();
+  private lastWish = new Map<string, number[]>();
+  private question: { id: string; action: PairId; from: string; to: string; object: string; gift: string; timer: { clear: () => void } } | null = null;
+  private pairTimers: { clear: () => void }[] = [];
+  private scores: number[] = [];
+  private passedAt = Date.now();
 
-  override onCreate(options: { homeId: string }) {
+  override async onCreate(options: { homeId: string }) {
     this.homeId = options.homeId;
     void this.setPrivate(true);
     this.state.now = Date.now();
+    this.state.pair = new Pair();
+    this.state.cook = new Cook();
     this.clock.setInterval(() => { this.state.now = Date.now(); }, 5000);
+    this.clock.setInterval(() => void this.minute(), 30_000);
 
-    this.onMessage('move', (client, raw) => {
-      const msg = MoveMsg.safeParse(raw);
-      const p = this.state.players.get(client.auth!.memberId);
-      if (!msg.success || !p) return;
-      const m = msg.data, now = Date.now();
-      if (!moveAllowed(p, m, (now - (this.lastMove.get(client.sessionId) ?? now)) / 1000)) {
-        client.send('correct', { x: p.x, z: p.z });
-        return;
+    this.onMessage('move', (client, raw) => { this.move(client, raw); });
+    this.onMessage('clock', (client, at: unknown) => { client.send('clock', { at, server: Date.now() }); });
+    this.onMessage('stop', (client) => { this.stop(client.auth!.memberId); });
+    this.onMessage('chat', (client, raw) => void this.say(client, raw));
+    this.onMessage('chat_delete', (client, line: unknown) => void this.unsay(client, line));
+    this.onMessage('hello', (client) => { client.send('chat_history', this.chat); void this.tell(client); void this.door(); });
+    for (const [name, handler] of Object.entries(this.wishes())) this.onMessage(name, (client, raw) => void this.wish(name as WishName, handler as Handler<WishName>, client, raw));
+
+    this.chat = await HomeRoom.accounts.history(this.homeId);
+    for (const x of await HomeRoom.life.things(this.homeId)) this.putThing(x.id, { ...x, place: x.place ?? '', to: x.to ?? '' });
+  }
+
+  // ---- What players may wish for -------------------------------------------------------------------------------
+
+  private async wish(name: WishName, handler: Handler<WishName>, client: HomeClient, raw: unknown) {
+    const id = client.auth!.memberId, p = this.state.players.get(id), msg = Wish[name].safeParse(raw), now = Date.now();
+    const recent = (this.lastWish.get(id) ?? []).filter((x) => x > now - 5000);
+    if (!msg.success || !p || recent.length > 40) return;
+    this.lastWish.set(id, [...recent, now]);
+    try { await handler(id, p, msg.data as never, client); }
+    catch (e) {
+      if (e instanceof Refused) client.send('sorry', e.message);
+      else { console.error(`wish ${name} failed:`, (e as Error).message); client.send('sorry', 'try_again'); }
+    }
+  }
+  private wishes(): { [K in WishName]: Handler<K> } {
+    return {
+      use: (me, p, m) => this.use(me, p, m.object, m.verb),
+      stand: (me, p, m) => { if (!this.inPair(me) && p.seat) this.leaveSeat(me, p, m); },
+      ask: (me, p, m) => { this.ask(me, p, m.action, m.object ?? ''); },
+      answer: (me, _p, m) => this.answer(me, m.id, m.yes),
+      take: (_me, p, m) => {
+        const x = this.state.things.get(m.thing), o = objectById(x?.place ?? '');
+        if (!x || !o || p.carry || x.dirty || reach(o, p.x, p.z) > REACH) return;
+        x.place = ''; p.carry = m.thing;
+        return HomeRoom.life.place(this.homeId, x.kind === 'gift' ? 'gift' : 'meal', m.thing, null);
+      },
+      open: async (me, p, m, client) => {
+        const x = this.state.things.get(m.thing), o = objectById(x?.place ?? '');
+        if (!x || !o || x.kind !== 'gift' || reach(o, p.x, p.z) > REACH) return;
+        const got = await HomeRoom.life.open(this.homeId, me, m.thing, this.others(me).length > 0);
+        this.state.things.delete(m.thing);
+        client.send('unwrapped', got);
+        this.toPartner(me, 'gift_opened', { item: got.item });
+        await this.tellAll();
+      },
+      buy: async (me, p, m) => {
+        if (roomAt(p.x, p.z) !== 'inventory') throw new Refused('go_to_shop');
+        await HomeRoom.life.buy(this.homeId, me, m.item, m.key);
+        await this.tellAll();
+      },
+      wrap: async (me, p, m) => {
+        if (p.carry) throw new Refused('hands_full');
+        const gift = await HomeRoom.life.wrap(this.homeId, me, m.owned, m.card);
+        this.putThing(gift, { kind: 'gift', place: '', by: me, to: this.partnerOf(me), dirty: false });
+        p.carry = gift;
+        await this.tellAll();
+      },
+      react: async (me, _p, m) => { await HomeRoom.life.react(this.homeId, me, m.kind, m.id, m.reaction); this.toPartner(me, 'reaction', { kind: m.kind, reaction: m.reaction }); await this.tellAll(); },
+      work_done: async (me, p, m, client) => {
+        if (p.busy !== 'work') return;
+        p.busy = '';
+        const r = await HomeRoom.life.finishWork(this.homeId, me, m.session, m.answers, { together: this.others(me).some((o) => o.busy === 'work'), tea: false });
+        client.send('work_result', r);
+        await this.tellAll();
+      },
+      cook_step: (me, _p, m) => this.cookStep(me, m.step, m.score),
+      mood: async (me, _p, m) => { await HomeRoom.life.feel(this.homeId, me, {}, MOODS[m.mood]); await this.tellAll(); },
+      admit: async (_me, _p, m) => { await HomeRoom.accounts.answer(this.homeId, m.id, m.yes); await this.door(); await this.tellAll(); },
+    };
+  }
+
+  private async use(me: string, p: Player, oid: string, verb: string) {
+    const o = objectById(oid), v = VERBS[verb as VerbId];
+    if (!o || !v || !o.verbs.includes(v.id) || this.inPair(me) || p.busy) return;
+    if (reach(o, p.x, p.z) > REACH + 0.4 || roomAt(p.x, p.z) !== o.room) return;
+    switch (v.id) {
+      case 'sit': case 'lie': this.sit(me, p, o); break;
+      case 'work': {
+        const chair = `desk_chair_${o.id.at(-1)}/seat`;
+        if (p.seat !== chair && this.taken(chair)) throw new Refused('taken');
+        const w = await HomeRoom.life.startWork(this.homeId, me);
+        this.takeSeat(p, chair);
+        p.busy = 'work';
+        this.clientOf(me)?.send('work', w);
+        break;
       }
-      this.lastMove.set(client.sessionId, now);
-      p.x = m.x; p.y = m.y; p.z = m.z; p.yaw = m.yaw; p.look = m.look; p.pitch = m.pitch;
-      p.speed = m.speed; p.motion = m.motion; p.t = m.t;
-    });
-    this.onMessage('chat', (client, raw) => {
-      const msg = ChatMsg.safeParse(raw);
-      const id = client.auth!.memberId, now = Date.now();
-      const recent = (this.lastChat.get(id) ?? []).filter((x) => x > now - 10_000);
-      if (!msg.success || recent.length >= 15) return;
-      this.lastChat.set(id, [...recent, now]);
-      const line: ChatLine = { id: randomUUID(), from: id, name: client.auth!.name, text: msg.data.text, at: now };
-      this.chat.push(line);
-      if (this.chat.length > 200) this.chat.shift();
+      case 'put_down': {
+        const x = this.state.things.get(p.carry);
+        if (!x) return;
+        if (this.thingsOn(o.id).length >= SURFACE_ROOM) throw new Refused('no_room');
+        const thing = p.carry;
+        x.place = o.id; p.carry = '';
+        await HomeRoom.life.place(this.homeId, x.kind === 'gift' ? 'gift' : 'meal', thing, o.id);
+        break;
+      }
+      case 'cook': if (this.state.cook.recipe || this.taken('stove/stir') || this.taken('stove/chop')) throw new Refused('taken'); this.startCook(me, null); break;
+      case 'tea': this.alone(p, 'tea_counter', 'tea', 6, async () => { await HomeRoom.life.feel(this.homeId, me, { mood: 3 }); }); break;
+      case 'wash': {
+        const dirty = [...this.state.things.entries()].filter(([, x]) => x.dirty).map(([id]) => id);
+        if (!dirty.length) throw new Refused('nothing_to_wash');
+        this.alone(p, 'sink', 'wash', 6, async () => {
+          await HomeRoom.life.washed(this.homeId, me, dirty, this.others(me).length > 0);
+          for (const id of dirty) this.state.things.delete(id);
+        });
+        break;
+      }
+      case 'eat': {
+        const [meal] = this.mealOn(o.id);
+        if (!meal) throw new Refused('nothing_to_eat');
+        const chair = this.chairs(p)[0];
+        if (!chair) throw new Refused('taken');
+        this.takeSeat(p, chair);
+        this.alone(p, null, 'eat', 7, async () => { await this.finishMeal(meal, [me]); });
+        break;
+      }
+      default: break;
+    }
+  }
+  /** A thing done alone for a few seconds. X stops it, and then nothing has happened. */
+  private alone(p: Player, station: string | null, busy: string, seconds: number, done: () => Promise<void>) {
+    if (station) {
+      const spot = objectById(station)!.anchors.map((a) => `${station}/${a.id}`).find((s) => !this.taken(s));
+      if (!spot) throw new Refused('taken');
+      this.takeSeat(p, spot);
+    }
+    p.busy = busy;
+    const seat = p.seat;
+    this.clock.setTimeout(() => {
+      if (p.busy !== busy || p.seat !== seat || !p.online) return;
+      p.busy = '';
+      if (station) p.seat = '';
+      done().then(() => this.tellAll(), (e: Error) => { console.error(`${busy} failed:`, e.message); });
+    }, seconds * 1000);
+  }
+
+  // ---- Seats ----------------------------------------------------------------------------------------------------
+
+  private taken(seat: string): boolean {
+    return [...this.state.players.values()].some((q) => q.seat === seat) || (!!this.state.pair.id && !!this.state.pair.object && this.state.pair.object === seat.split('/')[0]);
+  }
+  private takeSeat(p: Player, seat: string) {
+    const s = spotOf(seat)!;
+    p.seat = seat; p.x = s.at[0]; p.z = s.at[2]; p.yaw = s.yaw; p.speed = 0; p.motion = 'idle';
+  }
+  private sit(me: string, p: Player, o: HouseObject) {
+    const free = o.anchors.map((a) => ({ seat: `${o.id}/${a.id}`, at: toHouse(o, a.at) })).filter((s) => !this.taken(s.seat))
+      .sort((s, u) => Math.hypot(s.at[0] - p.x, s.at[2] - p.z) - Math.hypot(u.at[0] - p.x, u.at[2] - p.z))[0];
+    if (!free) throw new Refused('taken');
+    void me;
+    this.takeSeat(p, free.seat);
+  }
+  /** Puts someone somewhere. Steps they sent before hearing of it are still on the way, and must not count. */
+  private putAt(id: string, p: Player, to: { x: number; z: number }) {
+    p.x = to.x; p.z = to.z;
+    this.placed.set(id, { x: to.x, z: to.z, until: Date.now() + 3000 });
+    this.clientOf(id)?.send('correct', { x: to.x, z: to.z });
+  }
+  private placed = new Map<string, { x: number; z: number; until: number }>();
+  private leaveSeat(me: string, p: Player, to?: { x: number; z: number }) {
+    const s = spotOf(p.seat);
+    p.seat = ''; p.busy = '';
+    if (!s) return;
+    const near = to && Math.hypot(to.x - p.x, to.z - p.z) < 2.2 && roomAt(to.x, to.z) === s.object.room ? to : { x: s.at[0] + Math.sin(s.yaw) * 0.6, z: s.at[2] + Math.cos(s.yaw) * 0.6 };
+    const free = freeNear(near);
+    this.putAt(me, p, free);
+  }
+  private chairs(p: Player): string[] {
+    return [1, 2, 3, 4, 5, 6].map((i) => `dining_chair_${i}/seat`).filter((s) => !this.taken(s) || p.seat === s)
+      .sort((s, u) => { const d = (k: string) => { const q = spotOf(k)!.at; return Math.hypot(q[0] - p.x, q[2] - p.z); }; return d(s) - d(u); });
+  }
+
+  // ---- Asking and answering ---------------------------------------------------------------------------------------
+
+  private inPair = (id: string): boolean => !!this.state.pair.id && (this.state.pair.a === id || this.state.pair.b === id);
+  private others = (me: string): Player[] => [...this.state.players.entries()].filter(([id, q]) => id !== me && q.online).map(([, q]) => q);
+  private partnerOf = (me: string): string => [...this.state.players.keys()].find((id) => id !== me) ?? this.partnerId.get(me) ?? '';
+  private partnerId = new Map<string, string>();
+
+  private ask(me: string, p: Player, action: string, object: string) {
+    if (!isPair(action)) return;
+    const you = this.partnerOf(me), q = this.state.players.get(you), a = PAIRS[action], o = objectById(object);
+    if (!q?.online) throw new Refused('partner_away');
+    if (this.state.pair.id || this.question || this.state.cook.recipe) throw new Refused('busy');
+    if (p.busy || q.busy) throw new Refused('partner_busy');
+    const room = roomAt(p.x, p.z);
+    if (a.where === 'stand' ? Math.hypot(p.x - q.x, p.z - q.z) > ASK_RANGE || roomAt(q.x, q.z) !== room : roomAt(q.x, q.z) !== room) throw new Refused('too_far');
+    const wanted = { stand: null, sofa: 'sofa', bed: 'bed', table: 'table', stove: null, tea: 'tea_counter' }[a.where];
+    if (wanted && (o?.model.kind !== wanted || o.room !== room)) return;
+    if (a.where === 'stove' && room !== 'main_kitchen') return;
+    if (a.where === 'table' && !this.mealOn(object).length) throw new Refused('nothing_to_eat');
+    if ((a.where === 'sofa' || a.where === 'bed') && o!.anchors.some((s) => { const u = `${o!.id}/${s.id}`; return this.taken(u) && p.seat !== u && q.seat !== u; })) throw new Refused('taken');
+    const gift = action === 'give' ? p.carry : '';
+    if (action === 'give' && this.state.things.get(gift)?.to !== you) return;
+    if (action !== 'give' && a.where !== 'table' && (p.carry || q.carry)) throw new Refused('hands_full');
+    const go = () => {
+      const id = randomUUID(), until = Date.now() + ASK_SECONDS * 1000;
+      this.question = { id, action, from: me, to: you, object, gift, timer: this.clock.setTimeout(() => { this.closeQuestion('no_answer'); }, ASK_SECONDS * 1000) };
+      this.clientOf(you)?.send('asked', { id, action, text: a.ask.replace('{name}', p.name), until } satisfies Asked);
+      this.clientOf(me)?.send('ask_sent', { id, action, until });
+    };
+    if (!a.needsLowMood) { go(); return; }
+    void HomeRoom.life.view(this.homeId, me).then((v) => { if (this.question || this.state.pair.id) return; if ((v.partner?.mood ?? 100) < LOW_MOOD) go(); else this.clientOf(me)?.send('sorry', 'mood_is_fine'); });
+  }
+  private closeQuestion(why: 'no_answer' | 'not_now' | 'yes' | 'left') {
+    const k = this.question;
+    if (!k) return;
+    k.timer.clear();
+    this.question = null;
+    this.broadcast('ask_closed', { id: k.id, why });
+  }
+  private answer(me: string, id: string, yes: boolean) {
+    const k = this.question;
+    if (!k || k.id !== id || k.to !== me) return;
+    this.closeQuestion(yes ? 'yes' : 'not_now'); // a "not now" changes nothing else, by design
+    if (!yes) return;
+    if (k.action === 'cook') { this.startCook(k.from, me); return; }
+    const [a, b] = PAIRS[k.action].askerIsB ? [me, k.from] : [k.from, me];
+    this.begin(k.action, a, b, k.object, k.gift);
+  }
+
+  // ---- Moments for two --------------------------------------------------------------------------------------------
+
+  private begin(action: PairId, a: string, b: string, object: string, gift: string) {
+    const p = this.state.players.get(a)!, q = this.state.players.get(b)!, def = PAIRS[action], o = objectById(object), now = Date.now(), s = this.state.pair;
+    let anchor = { x: (p.x + q.x) / 2, z: (p.z + q.z) / 2, yaw: Math.atan2(q.x - p.x, q.z - p.z) };
+    if (def.where === 'table') {
+      const first = this.chairs(p)[0], n = Number(first?.match(/\d/)?.[0]), across = `dining_chair_${n > 3 ? n - 3 : n + 3}/seat`;
+      if (!first) return;
+      this.takeSeat(p, first);
+      this.takeSeat(q, this.taken(across) && q.seat !== across ? this.chairs(q)[0]! : across);
+    } else if (def.where === 'tea') { this.takeSeat(p, 'tea_counter/a'); this.takeSeat(q, 'tea_counter/b'); }
+    else {
+      p.seat = q.seat = '';
+      if (o) anchor = { x: o.at[0], z: o.at[2], yaw: o.yaw }; else Object.assign(anchor, freeNear(anchor));
+    }
+    const pose = POSES[action];
+    const walk = pose && !def.where.startsWith('t') ? Math.max(...([[p, pose.a], [q, pose.b]] as const).map(([who, r]) => { const at = roleSpot(anchor, r); return Math.hypot(at.x - who.x, at.z - who.z); })) : 0;
+    const startAt = now + 350 + Math.min(4, walk / (HURRY_SPEED * 0.7)) * 1000;
+    Object.assign(s, { id: randomUUID(), action, a, b, object: def.where === 'stand' ? '' : object, ...anchor, askedAt: now, startAt, stopAt: 0 } satisfies PairView);
+    const id = s.id;
+    const at = (ms: number, f: () => void) => this.pairTimers.push(this.clock.setTimeout(() => { if (s.id === id && !s.stopAt) f(); }, startAt - now + ms));
+    at(def.minSec * 1000, () => void this.count(action, id, a, b, object, gift));
+    if (def.maxSec) at(def.maxSec * 1000, () => { this.stop(a); });
+  }
+  /** The moment has lasted long enough to mean something. Happens at most once per moment. */
+  private async count(action: PairId, id: string, a: string, b: string, object: string, gift: string) {
+    try {
+      const care = PAIRS[action].care;
+      if (care) await HomeRoom.life.care(this.homeId, care, a, { together: true, key: id, needs: { mood: care === 'comfort' ? 15 : 3 } });
+      if (action === 'give') {
+        const got = await HomeRoom.life.open(this.homeId, b, gift, true), p = this.state.players.get(a);
+        if (p?.carry === gift) p.carry = '';
+        this.state.things.delete(gift);
+        this.clientOf(b)?.send('unwrapped', got);
+        this.clientOf(a)?.send('gift_opened', { item: got.item });
+      }
+      if (action === 'eat') { const [meal] = this.mealOn(object); if (meal) await this.finishMeal(meal, [a, b]); }
+      await this.tellAll();
+    } catch (e) { console.error(`${action} could not be counted:`, (e as Error).message); }
+  }
+  /** Either person, at any time, for both. Also ends whatever they were doing alone. */
+  private stop(me: string) {
+    const s = this.state.pair, p = this.state.players.get(me);
+    if (this.question?.from === me) this.closeQuestion('left');
+    if (this.state.cook.recipe && (this.state.cook.chop === me || this.state.cook.stir === me)) this.endCook();
+    else if (p?.seat && !this.inPair(me)) this.leaveSeat(me, p);
+    if (!this.inPair(me) || s.stopAt) return;
+    s.stopAt = Date.now();
+    for (const x of this.pairTimers.splice(0)) x.clear();
+    const id = s.id, { a, b, action } = s;
+    this.clock.setTimeout(() => {
+      if (s.id !== id) return;
+      const pose = POSES[action as PairId], anchor = { x: s.x, z: s.z, yaw: s.yaw }, onObject = !!s.object;
+      s.id = ''; s.action = ''; s.object = '';
+      for (const [who, r] of [[a, pose?.a], [b, pose?.b]] as const) {
+        const q = this.state.players.get(who);
+        if (!q) continue;
+        if (q.seat) { if (action !== 'eat') this.leaveSeat(who, q); continue; } // people stay at the table after a meal
+        if (action === 'hold_hands' || !r) continue;
+        const at = roleSpot(anchor, r), free = freeNear(onObject ? { x: at.x + Math.sin(anchor.yaw) * 1.1, z: at.z + Math.cos(anchor.yaw) * 1.1 } : at);
+        q.yaw = at.yaw;
+        this.putAt(who, q, free);
+      }
+    }, EXIT_SEC * 1000);
+  }
+
+  // ---- Cooking ----------------------------------------------------------------------------------------------------
+
+  private startCook(a: string, b: string | null) {
+    const c = this.state.cook, now = Date.now();
+    Object.assign(c, { recipe: RECIPES[0]!.id, step: 0, stepAt: now + 1500, chop: b ?? a, stir: a });
+    this.scores = [];
+    this.takeSeat(this.state.players.get(a)!, b ? 'stove/stir' : 'stove/chop');
+    this.state.players.get(a)!.busy = 'cook';
+    if (b) { const q = this.state.players.get(b)!; this.takeSeat(q, 'stove/chop'); q.busy = 'cook'; }
+  }
+  private endCook() {
+    const c = this.state.cook, who = new Set([c.chop, c.stir]);
+    c.recipe = '';
+    for (const id of who) { const p = this.state.players.get(id); if (p) this.leaveSeat(id, p); }
+  }
+  private async cookStep(me: string, step: number, score: number) {
+    const c = this.state.cook, r = RECIPES.find((x) => x.id === c.recipe), s = r?.steps[c.step], now = Date.now();
+    if (!r || !s || step !== c.step || c[s.role] !== me || now < c.stepAt + s.seconds * 700) return; // no step can be rushed
+    this.scores.push(score);
+    if (c.chop === c.stir) this.takeSeat(this.state.players.get(me)!, r.steps[c.step + 1]?.role === 'chop' ? 'stove/chop' : 'stove/stir');
+    if (c.step + 1 < r.steps.length) { c.step++; c.stepAt = now + 1200; return; }
+    const cooks = [...new Set([c.stir, c.chop])];
+    this.endCook();
+    const meal = await HomeRoom.life.cooked(this.homeId, r.id, cooks, mealQuality(this.scores), randomUUID());
+    this.putThing(meal, { kind: 'dish', place: '', by: cooks[0]!, to: '', dirty: false });
+    const p = this.state.players.get(cooks[0]!);
+    if (p && !p.carry) p.carry = meal; else await this.lay(meal, 'counter_mid');
+    await this.tellAll();
+  }
+  private mealOn = (object: string): string[] => this.thingsOn(object).filter((id) => { const x = this.state.things.get(id)!; return x.kind === 'dish' && !x.dirty; });
+  private thingsOn = (object: string): string[] => [...this.state.things.entries()].filter(([, x]) => x.place === object).map(([id]) => id);
+  private async finishMeal(meal: string, eaters: string[]) {
+    const { cooks } = await HomeRoom.life.eaten(this.homeId, meal, eaters), x = this.state.things.get(meal);
+    if (x) x.dirty = true;
+    if (eaters.length === 2) for (const e of eaters.filter((id) => id !== cooks[0])) this.clientOf(e)?.send('rate_meal', { meal, cook: this.state.players.get(cooks[0]!)?.name ?? '' });
+  }
+
+  // ---- Moving, talking, coming and going ------------------------------------------------------------------------
+
+  private move(client: HomeClient, raw: unknown) {
+    const msg = MoveMsg.safeParse(raw), id = client.auth!.memberId, p = this.state.players.get(id);
+    if (!msg.success || !p) return;
+    const m = msg.data, now = Date.now();
+    p.look = m.look; p.pitch = m.pitch; p.t = m.t;
+    const held = p.seat || (this.inPair(id) && this.state.pair.action !== 'hold_hands');
+    if (held) { this.lastMove.set(client.sessionId, now); return; } // the seat or the pose decides where they are
+    const placed = this.placed.get(id);
+    if (placed) {
+      if (now < placed.until && Math.hypot(m.x - placed.x, m.z - placed.z) > 0.5) { this.lastMove.set(client.sessionId, now); return; }
+      this.placed.delete(id);
+    }
+    if (!moveAllowed(p, m, (now - (this.lastMove.get(client.sessionId) ?? now)) / 1000)) { client.send('correct', { x: p.x, z: p.z }); return; }
+    this.lastMove.set(client.sessionId, now);
+    p.x = m.x; p.y = m.y; p.z = m.z; p.yaw = m.yaw; p.speed = m.speed; p.motion = m.motion;
+  }
+  private async say(client: HomeClient, raw: unknown) {
+    const msg = ChatMsg.safeParse(raw), id = client.auth!.memberId, now = Date.now();
+    const recent = (this.lastChat.get(id) ?? []).filter((x) => x > now - 10_000);
+    if (!msg.success || recent.length >= 15) return;
+    this.lastChat.set(id, [...recent, now]);
+    try {
+      const line: ChatLine = { id: await HomeRoom.accounts.say(this.homeId, id, msg.data.text), from: id, name: client.auth!.name, text: msg.data.text, at: now };
+      this.chat = [...this.chat, line].slice(-200);
       this.broadcast('chat', line);
-    });
-    this.onMessage('chat_delete', (client, id: unknown) => {
-      const i = this.chat.findIndex((l) => l.id === id && l.from === client.auth!.memberId);
-      if (i < 0) return;
-      this.chat.splice(i, 1);
-      this.broadcast('chat_deleted', id);
-    });
-    this.onMessage('hello', (client) => { client.send('chat_history', this.chat); });
+    } catch { client.send('sorry', 'try_again'); }
+  }
+  private async unsay(client: HomeClient, line: unknown) {
+    if (!this.chat.some((l) => l.id === line && l.from === client.auth!.memberId)) return;
+    if (!(await HomeRoom.accounts.unsay(this.homeId, client.auth!.memberId, line as string).catch(() => false))) return;
+    this.chat = this.chat.filter((l) => l.id !== line);
+    this.broadcast('chat_deleted', line);
+  }
+
+  private clientOf = (id: string): HomeClient | undefined => this.clients.find((c) => c.auth?.memberId === id);
+  private toPartner(me: string, type: string, data: unknown) { for (const c of this.clients) if (c.auth?.memberId !== me) c.send(type, data); }
+  private async tell(client: HomeClient) { client.send('life', await HomeRoom.life.view(this.homeId, client.auth!.memberId)); }
+  private async tellAll() { await Promise.all(this.clients.map((c) => this.tell(c))); }
+  /** Who is knocking, and the code while there is still a free room. */
+  async door() {
+    const [first] = this.clients;
+    if (!first?.auth) return;
+    const w = await HomeRoom.accounts.where(first.auth.memberId);
+    if (w.state === 'home') this.broadcast('door', { code: w.code, asking: w.asking } satisfies Doorstep);
+  }
+  private putThing(id: string, x: { kind: string; place: string; by: string; to: string; dirty: boolean }) {
+    const s = new Thing();
+    Object.assign(s, { kind: x.kind, place: x.place, by: x.by, to: x.to, dirty: x.dirty });
+    this.state.things.set(id, s);
+  }
+  private async lay(id: string, where: string) {
+    const x = this.state.things.get(id);
+    if (!x) return;
+    x.place = where;
+    await HomeRoom.life.place(this.homeId, x.kind === 'gift' ? 'gift' : 'meal', id, where);
+  }
+
+  private async minute() {
+    const now = Date.now(), hours = (now - this.passedAt) / 3600_000;
+    this.passedAt = now;
+    const here = [...this.state.players.entries()].filter(([, p]) => p.online);
+    if (!here.length) return;
+    try {
+      const resting = here.filter(([id, p]) => spotOf(p.seat)?.anchor.pose === 'lie' || (this.inPair(id) && PAIRS[this.state.pair.action as PairId].where === 'bed')).map(([id]) => id);
+      await HomeRoom.life.pass(this.homeId, here.map(([id]) => id), hours, resting);
+      await Promise.all(here.map(([id, p]) => this.savePlace(id, p)));
+      await this.tellAll();
+    } catch (e) { console.error('the regular save failed:', (e as Error).message); }
+  }
+  private savePlace(id: string, p: Player) {
+    const s = spotOf(p.seat), at = s ? freeNear({ x: s.at[0] + Math.sin(s.yaw) * 0.6, z: s.at[2] + Math.cos(s.yaw) * 0.6 }) : { x: p.x, z: p.z };
+    return HomeRoom.accounts.savePlace(id, { ...at, yaw: p.yaw, look: p.look } satisfies Place);
   }
 
   /** Seats are given out by `POST /api/enter`, which checks the token and sets `auth`. Nobody else gets in. */
@@ -78,23 +472,34 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
     return client.auth?.memberId && client.auth.homeId === this.homeId ? client.auth : false;
   }
 
-  override onJoin(client: HomeClient, _options: unknown, auth?: SeatAuth) {
+  override async onJoin(client: HomeClient, _options: unknown, auth?: SeatAuth) {
     if (!auth?.memberId || auth.homeId !== this.homeId) throw new Error('not a member');
-    let p = this.state.players.get(auth.memberId);
+    const id = auth.memberId;
+    await HomeRoom.life.arrive(this.homeId, id);
+    let p = this.state.players.get(id);
     if (!p) {
       p = new Player();
-      Object.assign(p, SPAWNS[this.state.players.size % 2]);
-      this.state.players.set(auth.memberId, p);
+      const last = await HomeRoom.accounts.lastPlace<Place>(id), spawn = SPAWNS[this.state.players.size % 2]!;
+      Object.assign(p, last ? { x: last.x, z: last.z, yaw: last.yaw, look: last.look } : spawn);
+      const other = [...this.state.players.values()][0];
+      if (other && Math.hypot(other.x - p.x, other.z - p.z) < 0.5) Object.assign(p, freeNear({ x: p.x + 0.7, z: p.z }));
+      if (!roomAt(p.x, p.z)) Object.assign(p, standingPlace('entry'));
+      // What was in their hands is still there. Anything else left in the air goes on the counter.
+      for (const [thing, x] of this.state.things.entries()) if (!x.place && x.by === id) { if (p.carry) await this.lay(thing, 'counter_mid'); else p.carry = thing; }
+      this.state.players.set(id, p);
     }
+    for (const other of this.state.players.keys()) if (other !== id) { this.partnerId.set(id, other); this.partnerId.set(other, id); }
     p.name = auth.name; p.avatar = auth.avatar; p.online = true;
     this.lastMove.set(client.sessionId, Date.now());
   }
 
   override onDrop(client: HomeClient, code?: number) {
     const id = client.auth!.memberId;
+    this.stop(id);
     if (code === CODE_REPLACED || this.replacing.has(id)) return; // no seat is held for a window that was replaced
     const p = this.state.players.get(id);
     if (p) { p.online = false; p.speed = 0; p.motion = 'idle'; }
+    if (this.question?.to === id) this.closeQuestion('left');
     const d = this.allowReconnection(client, RECONNECT_SECONDS);
     this.waiting.set(id, d);
     d.then(() => this.waiting.delete(id), () => this.waiting.delete(id));
@@ -104,10 +509,15 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
     if (p) p.online = true;
     this.lastMove.set(client.sessionId, Date.now());
   }
-  override onLeave(client: HomeClient) {
+  override async onLeave(client: HomeClient) {
     this.lastMove.delete(client.sessionId);
     const id = client.auth?.memberId;
-    if (id && !this.clients.some((c) => c !== client && c.auth?.memberId === id)) this.state.players.delete(id);
+    if (!id) return;
+    this.stop(id);
+    if (this.question && [this.question.from, this.question.to].includes(id)) this.closeQuestion('left');
+    const p = this.state.players.get(id);
+    if (p) await this.savePlace(id, p).catch((e: Error) => { console.error('a place could not be saved:', e.message); });
+    if (!this.clients.some((c) => c !== client && c.auth?.memberId === id)) this.state.players.delete(id);
   }
 
   /** Frees this member's own old seat, live or held for reconnection, so a reload can never lock them out. */

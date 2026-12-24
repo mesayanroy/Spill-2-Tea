@@ -3,13 +3,15 @@ import {
   roomsFromOutside, solidSpans, visibleRooms, type RoomId,
 } from '@s2t/shared';
 import { useFrame } from '@react-three/fiber';
-import { useMemo, useRef } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { QUALITY } from '../quality';
 import { useStore } from '../store';
 import { live } from '../world';
+import { Blankets } from './Blanket';
 import { Doors } from './Doors';
+import { Furniture } from './Furniture';
 import { GARDEN_RECT, Mesh, buildHouse } from './geometry';
 import { M, floorMaterial, wallMaterial } from './materials';
 import { Windows } from './Windows';
@@ -78,7 +80,11 @@ const LAMPS = 5;
 /** A fixed pool of lights handed to the nearest visible rooms, so the shaders never recompile while walking. */
 function RoomLights() {
   const refs = useRef<(THREE.PointLight | null)[]>([]);
-  const { lampShadows: WITH_SHADOW, shadowEvery } = QUALITY[useStore((s) => s.quality)];
+  const quality = useStore((s) => s.quality), ready = useStore((s) => s.ready), { shadowEvery } = QUALITY[quality];
+  // Every shader depends on how many lamps cast shadows. Changing that while playing would freeze the picture for
+  // seconds, so it is settled when the door opens. A later change of quality moves everything else.
+  const [WITH_SHADOW, settle] = useState(QUALITY[quality].lampShadows);
+  if (!ready && WITH_SHADOW !== QUALITY[quality].lampShadows) settle(QUALITY[quality].lampShadows);
   const frame = useRef(0);
   const spots = useMemo(() => ROOM_IDS.filter((r) => !OPEN_ROOMS.has(r)).flatMap((id) => {
     const s = lampSpots(id);
@@ -179,6 +185,8 @@ export function House({ all }: { all?: boolean }) {
       {ROOM_IDS.filter((r) => !OPEN_ROOMS.has(r)).map((id) => <RoomShell key={id} id={id} />)}
       <mesh geometry={h.outside} material={M.outside} castShadow receiveShadow />
       <mesh name="roof" geometry={h.roof} material={M.roof} castShadow receiveShadow />
+      <Furniture />
+      <Blankets />
       <Doors />
       <Windows />
       <Garden />

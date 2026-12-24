@@ -1,0 +1,38 @@
+import raw from './poses.json' with { type: 'json' };
+import type { PairId, Vec3 } from './types';
+
+export type Side = 'a' | 'b';
+/** A hand reaching for a point on the other body, on one's own body, or in the pair's shared space. */
+export type Contact = {
+  hand: 'L' | 'R'; to: 'other' | 'self' | 'space'; bone?: string;
+  /** From the bone, in metres: x to that person's own left, y up, z forward, turning with the bone. For `space`: x, height, z from the anchor. */
+  offset: Vec3;
+  /** Which way the elbow points: own left, up, forward. */
+  elbow?: Vec3;
+  /** Turn of the palm: the way the fingers point and the way the palm faces, own left, up, forward. */
+  fingers?: Vec3; palm?: Vec3;
+  /** How far the fingers close, 0 flat to 1 fist. */
+  curl?: number;
+};
+export type RolePose = {
+  /** Where the feet (or hips, on furniture) are from the anchor: left, up, forward. */
+  at: Vec3; yaw: number; clip: string;
+  /** Lean and turn in degrees: [forward, to the left, turn to the left]. */
+  spine: Vec3; neck: Vec3; head: Vec3;
+  /** Lying down, rolled this many degrees onto the left side. 0 is on the back. */
+  lying?: number;
+  /** Bends both hips and knees, in degrees, with extra for one side. */
+  legs?: { hip: number; knee: number; left?: number; right?: number };
+  /** Brings a point of the own head to a point of the other's: own left, up, forward from the head bone. */
+  face?: { from: Vec3; to: Vec3; spine?: number };
+  eyesClosed?: number; smile?: number;
+  contacts: Contact[];
+};
+export type PairPose = { a: RolePose; b: RolePose; /** Turns the couple slowly, degrees per second. */ turn?: number; /** Step from foot to foot: metres and seconds. */ sway?: { side: number; every: number } };
+export const POSES = raw as unknown as Partial<Record<PairId, PairPose>>;
+
+/** Where each person stands for a pose, given the anchor. x is to the left of the anchor's front. */
+export function roleSpot(anchor: { x: number; z: number; yaw: number }, r: Pick<RolePose, 'at' | 'yaw'>): { x: number; z: number; yaw: number } {
+  const c = Math.cos(anchor.yaw), s = Math.sin(anchor.yaw);
+  return { x: anchor.x + r.at[0] * c + r.at[2] * s, z: anchor.z - r.at[0] * s + r.at[2] * c, yaw: anchor.yaw + r.yaw };
+}

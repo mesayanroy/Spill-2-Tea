@@ -5,10 +5,14 @@ import express, { type Request, type Response } from 'express';
 import { AccessToken } from 'livekit-server-sdk';
 import { z } from 'zod';
 import { HomeRoom, type SeatAuth } from './HomeRoom';
-import { HomeStore, RateLimit } from './homes';
+import { Accounts } from './accounts';
+import type { Db } from './db';
+import { Life } from './life';
+import { RateLimit } from './limit';
 
 export type Config = {
-  dataFile: string | null;
+  db: Db;
+  supabase: { url: string; key: string } | null;
   webOrigins: string[];
   livekit: { url: string; key: string; secret: string } | null;
   trustProxy: boolean;
@@ -19,11 +23,13 @@ const Person = z.object({
   name: z.string().trim().min(1).max(24),
   avatar: z.string().refine(isAvatar),
   adult: z.literal(true),
+  timeZone: z.string().max(60).default('UTC'),
 });
-const Token = z.object({ token: z.string().min(20).max(200) });
 
 export function createApp(cfg: Config) {
-  const homes = new HomeStore(cfg.dataFile);
+  const accounts = new Accounts(cfg.db, cfg.supabase);
+  HomeRoom.accounts = accounts;
+  HomeRoom.life = new Life(cfg.db);
   const guesses = new RateLimit(cfg.codeGuesses ?? 12, 10 * 60_000);
   const creates = new RateLimit(cfg.codeGuesses ? 1000 : 10, 60 * 60_000);
   const rooms = new Map<string, Promise<string>>();
@@ -52,6 +58,25 @@ export function createApp(cfg: Config) {
     return r.success ? r.data : null;
   };
 
+  /** The signed-in person behind a request, or an answer that says they are not. */
+  const signedIn = async (req: Request, res: Response): Promise<string | null> => {
+    const id = await accounts.person(/^Bearer (.+)$/.exec(req.headers.authorization ?? '')?.[1] ?? '');
+    if (!id) res.status(401).json({ error: 'signed_out' });
+    return id;
+  };
+  const atHome = async (req: Request, res: Response) => {
+    const id = await signedIn(req, res);
+    if (!id) return null;
+    const w = await accounts.where(id);
+    if (w.state !== 'home') { res.status(409).json({ error: 'no_home' }); return null; }
+    return w;
+  };
+  const openRoom = async (homeId: string): Promise<HomeRoom | null> => {
+    const id = await rooms.get(homeId)?.catch(() => null);
+    return id ? (matchMaker.getLocalRoomById(id) as unknown as HomeRoom | undefined) ?? null : null;
+  };
+  const localSignIn = cfg.db.local && !cfg.supabase;
+
   return defineServer({
     rooms: { [ROOM_NAME]: defineRoom(HomeRoom) },
     transport: new WebSocketTransport({ pingInterval: 5000, pingMaxRetries: 3 }),
@@ -61,57 +86,65 @@ export function createApp(cfg: Config) {
       app.use('/api', (req, res, next) => {
         res.set({
           'Access-Control-Allow-Origin': allowed(req.headers.origin), Vary: 'Origin',
-          'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Allow-Methods': 'GET,POST', 'Cache-Control': 'no-store',
+          'Access-Control-Allow-Headers': 'Content-Type, Authorization', 'Access-Control-Allow-Methods': 'GET,POST', 'Access-Control-Max-Age': '600', 'Cache-Control': 'no-store',
         });
         if (req.method === 'OPTIONS') res.sendStatus(204); else next();
       }, express.json({ limit: '20kb' }));
 
-      app.get('/api/health', (_req, res) => { res.json({ ok: true, voice: !!cfg.livekit }); });
+      app.get('/api/health', (_req, res) => { res.json({ ok: true, voice: !!cfg.livekit, signIn: localSignIn ? 'local' : 'supabase' }); });
 
-      app.post('/api/homes', (req, res) => {
-        const p = body(Person, req, res);
-        if (!p) return;
-        if (!creates.ok(req.ip ?? '')) { res.status(429).json({ error: 'slow_down' }); return; }
-        const { token, member, home } = homes.create(p.name, p.avatar);
-        res.json({ token, memberId: member.id, code: home.code, codeExpires: home.codeExpires });
+      if (localSignIn) app.post('/api/sign-in', async (req, res) => {
+        const p = body(z.object({ email: z.email().max(200) }), req, res);
+        if (p) res.json({ token: await accounts.localSignIn(p.email) });
       });
-      app.post('/api/homes/join', (req, res) => {
-        const p = body(Person.extend({ code: z.string().max(40) }), req, res);
-        if (!p) return;
-        if (!guesses.ok(req.ip ?? '')) { res.status(429).json({ error: 'slow_down' }); return; }
-        const code = normaliseCode(p.code);
-        const joined = isCode(code) ? homes.join(code, p.name, p.avatar) : null;
-        if (!joined) { res.status(404).json({ error: 'no_such_code' }); return; }
-        res.json({ token: joined.token, memberId: joined.member.id });
+      app.post('/api/sign-out', async (req, res) => {
+        await accounts.signOut(/^Bearer (.+)$/.exec(req.headers.authorization ?? '')?.[1] ?? '');
+        res.json({ ok: true });
+      });
+      app.post('/api/me', async (req, res) => {
+        const id = await signedIn(req, res);
+        if (id) res.json({ state: (await accounts.where(id)).state });
+      });
+      app.post('/api/homes', async (req, res) => {
+        const id = await signedIn(req, res), p = id && body(Person, req, res);
+        if (!id || !p) return;
+        if (!creates.ok(req.ip ?? '')) { res.status(429).json({ error: 'slow_down' }); return; }
+        if (await accounts.create(id, p)) res.json({ ok: true }); else res.status(409).json({ error: 'already_home' });
+      });
+      app.post('/api/homes/join', async (req, res) => {
+        const id = await signedIn(req, res), p = id && body(Person.extend({ code: z.string().max(40) }), req, res);
+        if (!id || !p) return;
+        if (!guesses.ok(req.ip ?? '') || !guesses.ok(id)) { res.status(429).json({ error: 'slow_down' }); return; }
+        const code = normaliseCode(p.code), home = isCode(code) ? await accounts.knock(id, code, p) : null;
+        if (!home) { res.status(404).json({ error: 'no_such_code' }); return; }
+        await (await openRoom(home))?.door();
+        res.json({ ok: true });
       });
       app.post('/api/enter', async (req, res) => {
-        const p = body(Token, req, res);
-        if (!p) return;
-        const who = homes.find(p.token);
-        if (!who) { res.status(401).json({ error: 'signed_out' }); return; }
+        const who = await atHome(req, res);
+        if (!who) return;
         try {
-          const roomId = await roomFor(who.home.id);
+          if (!who.code) await accounts.freshCode(who.homeId); // an old code ran out while there is still a free place
+          const roomId = await roomFor(who.homeId);
           const room = matchMaker.getLocalRoomById(roomId) as unknown as HomeRoom;
-          await room.freeSeat(who.member.id);
-          const auth: SeatAuth = { memberId: who.member.id, homeId: who.home.id, name: who.member.name, avatar: who.member.avatar };
-          const cache = await matchMaker.getRoomById(roomId);
-          const seat = await matchMaker.reserveSeatFor(cache, {}, auth);
-          const waiting = who.home.members.length < 2 && who.home.code && who.home.codeExpires > Date.now();
-          res.json({ seat, memberId: who.member.id, name: who.member.name, code: waiting ? who.home.code : null });
-        } catch {
+          await room.freeSeat(who.memberId);
+          const auth: SeatAuth = { memberId: who.memberId, homeId: who.homeId, name: who.name, avatar: who.avatar };
+          const seat = await matchMaker.reserveSeatFor(await matchMaker.getRoomById(roomId), {}, auth);
+          res.json({ seat, memberId: who.memberId, name: who.name });
+        } catch (e) {
+          console.error('entering failed:', (e as Error).message);
           res.status(409).json({ error: 'try_again' });
         }
       });
       app.post('/api/voice', async (req, res) => {
-        const p = body(Token, req, res);
-        if (!p) return;
-        const who = homes.find(p.token);
-        if (!who) { res.status(401).json({ error: 'signed_out' }); return; }
+        const who = await atHome(req, res);
+        if (!who) return;
         if (!cfg.livekit) { res.json({ url: null }); return; }
-        const at = new AccessToken(cfg.livekit.key, cfg.livekit.secret, { identity: who.member.id, ttl: '6h' });
-        at.addGrant({ roomJoin: true, room: who.home.id, canPublish: true, canSubscribe: true, canPublishData: false });
+        const at = new AccessToken(cfg.livekit.key, cfg.livekit.secret, { identity: who.memberId, ttl: '6h' });
+        at.addGrant({ roomJoin: true, room: who.homeId, canPublish: true, canSubscribe: true, canPublishData: false });
         res.json({ url: cfg.livekit.url, token: await at.toJwt() });
       });
+      app.use('/api', (_req, res) => { res.status(404).json({ error: 'not_found' }); });
     },
   });
 }

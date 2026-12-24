@@ -1,25 +1,48 @@
-import { lerpAngle } from '@s2t/shared';
+import { lerpAngle, type RolePose, type Vec3 } from '@s2t/shared';
 import { AvatarAnimator, clipInfo, clipSkeletonFor, clipSetUrl, loadAvatar, loadClipSet, type Avatar, type ClipSet } from 'rocketbox-threejs';
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { Rig, vec, type HandSide } from './rig';
 
 /** First-person camera sees layer 0. Mirrors also see layer 1, where your own head lives. */
 export const HEAD_LAYER = 1;
 const BASE = '/avatars';
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 const smooth = (rate: number, dt: number) => 1 - Math.exp(-rate * dt);
+const UP = new THREE.Vector3(0, 1, 0), X = new THREE.Vector3(1, 0, 0), Z = new THREE.Vector3(0, 0, 1);
 
-export type Drive = { yaw: number; look: number; pitch: number; speed: number; talk: number };
+/** A place on furniture: the point under the hips, on top of the cushion. */
+export type Rest = { kind: 'sit' | 'lie'; at: Vec3; yaw: number; /** Lying: degrees rolled onto the left side. */ roll?: number };
+export type Drive = {
+  x: number; z: number; yaw: number; look: number; pitch: number; speed: number; talk: number;
+  rest?: Rest | null; clip?: string | null;
+  /** A shared pose and how far it has been taken up, 0 to 1. */
+  pose?: RolePose | null; w?: number; side?: 0 | 1;
+  /** Slow dancing: side to side step in metres, seconds per step, and the time. */
+  step?: { side: number; every: number; t: number } | null;
+  /** How much of the gaze still moves the head. */
+  gaze?: number;
+};
 
-/** One person: walking, idling, breathing, blinking, looking and talking. */
+let dances: Map<string, Promise<THREE.AnimationClip>> | null = null;
+function dance(skeleton: 'female' | 'male'): Promise<THREE.AnimationClip> {
+  dances ??= new Map();
+  let p = dances.get(skeleton);
+  if (!p) dances.set(skeleton, (p = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(`${BASE}/dance-${skeleton}.glb`).then((g) => g.animations[0]!)));
+  return p;
+}
+
+/** One person: walking, idling, sitting, lying, breathing, blinking, looking and talking. */
 export class Body {
   readonly root = new THREE.Group();
   /** Height of the eyes above the floor when standing. */
   readonly eyeHeight: number;
+  readonly rig: Rig;
+  /** Where the feet are, or would be. */
+  at = { x: 0, z: 0, yaw: 0 };
   private anim: AvatarAnimator;
   private state = '';
-  private neck: THREE.Object3D;
-  private head: THREE.Object3D;
-  private rest = { neck: new THREE.Quaternion(), head: new THREE.Quaternion() };
   private gaze = { yaw: 0, pitch: 0 };
   private blink = { next: 2, t: 1 };
   private eyes = { next: 1, x: 0, y: 0, tx: 0, ty: 0 };
@@ -28,6 +51,11 @@ export class Body {
   private clock = Math.random() * 100;
   private mouth = 0;
   private turning = 0;
+  private settled = 0; // 0 on the feet, 1 on the furniture
+  private lastRest: Rest | null = null;
+  private smile = 0.16;
+  private lids = 0;
+  private lively: THREE.AnimationClip | null = null;
 
   static async load(id: string, own: boolean, signal?: AbortSignal): Promise<Body> {
     const avatar = await loadAvatar({ id, lod: 'mid', baseUrl: BASE }, { signal, castShadow: true, receiveShadow: true });
@@ -37,45 +65,87 @@ export class Body {
 
   private constructor(readonly avatar: Avatar, private clips: ClipSet, own: boolean) {
     this.root.add(avatar.scene);
-    this.neck = avatar.getBone('Bip01 Neck')!;
-    this.head = avatar.getBone('Bip01 Head')!;
+    this.rig = new Rig(this.root);
+    const head = this.rig.bone('Bip01 Head');
     this.anim = new AvatarAnimator(avatar, { inPlace: true, fade: 0.28 });
     this.play('idle', 0);
     this.anim.update(0);
     this.root.updateMatrixWorld(true);
-    const at = new THREE.Vector3();
-    (avatar.getBone('Bip01 LEye') ?? this.head).getWorldPosition(at);
-    this.eyeHeight = at.y;
+    this.eyeHeight = this.eye().y;
     if (own) {
       for (const m of avatar.skinnedMeshes) if (/_(head|opacity)/i.test((m.material as THREE.Material).name)) m.layers.set(HEAD_LAYER);
       // The hidden head would leave a headless shadow, so an invisible ball casts it instead.
       const ball = new THREE.Mesh(new THREE.SphereGeometry(0.115, 16, 12), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
       ball.castShadow = true;
       ball.position.set(0.09, 0.02, 0); // Biped bones point along x
-      this.head.add(ball);
+      head.add(ball);
     }
-    this.avatar.setMorph('AK_44_MouthSmileLeft', 0.16);
-    this.avatar.setMorph('AK_45_MouthSmileRight', 0.16);
   }
+
+  /** Between the eyes, in the world. */
+  eye = (): THREE.Vector3 => this.rig.at('Bip01 LEye').add(this.rig.at('Bip01 REye')).multiplyScalar(0.5);
 
   private play(name: string, fade?: number, loop?: boolean) {
     if (this.state === name) return;
+    if (name === 'dance_lively') {
+      if (!this.lively) { void dance(clipSkeletonFor(this.avatar) ?? 'female').then((c) => { this.lively = c; }); name = 'idle'; if (this.state === name) return; }
+      else { this.state = name; this.anim.play(this.lively, { fade: 0.4, loop: true, inPlace: false }); return; }
+    }
     const clip = this.clips.clipFor(name, this.avatar);
     if (!clip) return;
     this.state = name;
     this.anim.play(clip, { fade, loop });
   }
 
+  /** Clip, furniture, lean and gaze. Hands and faces that need the other person follow in `touch`. */
   update(dt: number, d: Drive): void {
     this.clock += dt;
-    // Put back what the last frame added on top of the clip: the mixer skips bones whose clip value did not change.
-    if (this.clock && this.rest.neck.lengthSq()) { this.neck.quaternion.copy(this.rest.neck); this.head.quaternion.copy(this.rest.head); }
+    this.at.x = d.x; this.at.z = d.z; this.at.yaw = d.yaw;
+    this.rig.begin();
+    const w = d.pose ? (d.w ?? 1) : 0, rest = d.rest ?? null;
+    if (rest) this.lastRest = rest;
+    this.settled += clamp((rest ? 1 : 0) - this.settled, -dt / 0.45, dt / 0.45);
+    const s = THREE.MathUtils.smoothstep(this.settled, 0, 1);
 
-    const turn = Math.atan2(Math.sin(d.yaw - this.root.rotation.y), Math.cos(d.yaw - this.root.rotation.y));
-    this.root.rotation.y = d.yaw;
+    this.choose(dt, d, rest);
+    this.anim.update(dt);
+
+    this.root.position.set(d.x, 0, d.z);
+    this.root.quaternion.setFromAxisAngle(UP, d.yaw);
+    if (s > 0 && this.lastRest) this.settle(this.lastRest, s);
+    this.root.updateMatrixWorld(true);
+    if (d.step && w > 0) this.sway(d.step, w);
+
+    const space = this.root.quaternion, breath = Math.sin(this.clock * 1.55 + (d.side ?? 0) * Math.PI);
+    if (d.pose && w > 0) {
+      const p = d.pose, share = (v: Vec3, k: number): Vec3 => [v[0] * k, v[1] * k, v[2] * k];
+      for (const [name, k] of [['Bip01 Spine', 0.3], ['Bip01 Spine1', 0.35], ['Bip01 Spine2', 0.35]] as const) this.rig.bend(name, share(p.spine, k), space, w);
+      this.rig.bend('Bip01 Neck', p.neck, space, w);
+      this.rig.bend('Bip01 Head', p.head, space, w);
+      if (p.legs) for (const side of ['L', 'R'] as const) {
+        const more = side === 'L' ? p.legs.left ?? 0 : p.legs.right ?? 0;
+        this.rig.bend(`Bip01 ${side} Thigh`, [-(p.legs.hip + more), 0, 0], space, w);
+        this.rig.bend(`Bip01 ${side} Calf`, [p.legs.knee + more, 0, 0], space, w);
+      }
+    }
+    this.rig.bend('Bip01 Spine2', [breath * -0.7, 0, 0], space);
+    this.rig.bend('Bip01 Head', [breath * 0.5, 0, 0], space);
+
+    const free = d.gaze ?? 1, yaw = clamp(lerpAngle(0, d.look - d.yaw, 1), -1.05, 1.05) * free, pitch = clamp(d.pitch, -0.7, 0.6) * free;
+    this.gaze.yaw += (yaw - this.gaze.yaw) * smooth(9, dt);
+    this.gaze.pitch += (pitch - this.gaze.pitch) * smooth(9, dt);
+    if (rest?.kind !== 'lie') for (const [name, part] of [['Bip01 Neck', 0.4], ['Bip01 Head', 0.6]] as const)
+      this.rig.bend(name, [-THREE.MathUtils.radToDeg(this.gaze.pitch) * part, 0, THREE.MathUtils.radToDeg(this.gaze.yaw) * part], space);
+    this.face(dt, d.talk, d.pose ?? null, w);
+  }
+
+  private choose(dt: number, d: Drive, rest: Rest | null) {
+    const turn = Math.atan2(Math.sin(d.yaw - this.heading), Math.cos(d.yaw - this.heading));
+    this.heading = d.yaw;
     this.turning += ((dt > 0 ? turn / dt : 0) - this.turning) * smooth(12, dt);
-
     const v = Math.abs(d.speed);
+    if (d.clip) { this.play(d.clip, 0.35, true); this.idleFor = 0; return; }
+    if (rest) { this.play(rest.kind === 'sit' ? 'sit_chair_idle' : 'idle', 0.4); this.idleFor = 0; return; }
     if (v > 0.12) {
       this.play('walk', 0.25);
       const own = clipInfo(this.clips.clipFor('walk', this.avatar)!)?.speed ?? 1.2;
@@ -86,40 +156,83 @@ export class Body {
       this.idleFor = 0;
     } else {
       this.idleFor += dt;
-      const glancing = this.idleFor > this.nextGlance;
-      this.play(glancing ? 'idle_look_around' : 'idle', 0.35);
+      this.play(this.idleFor > this.nextGlance ? 'idle_look_around' : 'idle', 0.35);
       if (this.idleFor > this.nextGlance + 4.4) { this.idleFor = 0; this.nextGlance = 12 + Math.random() * 16; }
     }
-    this.anim.update(dt);
-    this.rest.neck.copy(this.neck.quaternion);
-    this.rest.head.copy(this.head.quaternion);
+  }
+  private heading = 0;
 
-    const yaw = clamp(lerpAngle(0, d.look - d.yaw, 1), -1.05, 1.05), pitch = clamp(d.pitch, -0.7, 0.6);
-    this.gaze.yaw += (yaw - this.gaze.yaw) * smooth(9, dt);
-    this.gaze.pitch += (pitch - this.gaze.pitch) * smooth(9, dt);
-    this.bend(this.neck, d.yaw, 0.4);
-    this.bend(this.head, d.yaw, 0.6);
-    this.face(dt, d.talk);
+  /** Puts the hips on the cushion and, when sitting, the feet on the floor. */
+  private settle(r: Rest, s: number) {
+    const q = new THREE.Quaternion().setFromAxisAngle(UP, r.yaw), roll = r.roll ?? 0;
+    if (r.kind === 'lie') q.multiply(new THREE.Quaternion().setFromAxisAngle(Z, -THREE.MathUtils.degToRad(roll))).multiply(new THREE.Quaternion().setFromAxisAngle(X, -Math.PI / 2));
+    this.root.quaternion.slerp(q, s);
+    this.root.updateMatrixWorld(true);
+    const rise = r.kind === 'sit' ? 0.095 : 0.1 + 0.06 * Math.abs(Math.sin(THREE.MathUtils.degToRad(roll)));
+    const want = vec(r.at).setY(r.at[1] + rise), shift = want.sub(this.rig.at('Bip01 Pelvis')).multiplyScalar(s);
+    this.root.position.add(shift);
+    this.root.updateMatrixWorld(true);
+    if (r.kind !== 'sit') return;
+    const ahead = new THREE.Vector3(Math.sin(r.yaw), 0, Math.cos(r.yaw)), left = new THREE.Vector3(ahead.z, 0, -ahead.x);
+    for (const side of ['L', 'R'] as const) {
+      const hip = this.rig.at(`Bip01 ${side} Thigh`), foot = hip.clone().addScaledVector(ahead, 0.44).addScaledVector(left, side === 'L' ? 0.02 : -0.02).setY(this.rig.ankle);
+      this.rig.reach(`Bip01 ${side} Thigh`, `Bip01 ${side} Calf`, `Bip01 ${side} Foot`, this.rig.at(`Bip01 ${side} Foot`).lerp(foot, s), ahead.clone().setY(0.35), true);
+      this.flatFoot(side, s);
+    }
+  }
+  /** Turns a foot back to how it stands at rest, under the body's heading. */
+  private flatFoot(side: HandSide, w: number) {
+    const name = `Bip01 ${side} Foot`, heading = new THREE.Euler().setFromQuaternion(this.root.quaternion, 'YXZ').y;
+    const away = new THREE.Quaternion().setFromAxisAngle(UP, heading).multiply(this.rig.frame(name).invert());
+    this.rig.spin(this.rig.bone(name), new THREE.Quaternion().slerp(away, w));
+  }
+  /** Step left, close, step right, close: hips above the feet, one foot in the air at a time. */
+  private sway(p: { side: number; every: number; t: number }, w: number) {
+    const beat = ((p.t / p.every) % 4 + 4) % 4, n = Math.floor(beat), k = THREE.MathUtils.smoothstep(beat - n, 0.1, 0.9), a = p.side;
+    const [l0, l1, r0, r1] = ([[0, a, 0, 0], [a, a, 0, a], [a, a, a, 0], [a, 0, 0, 0]] as const)[n]!;
+    const [fl, fr] = [l0 + (l1 - l0) * k - a / 2, r0 + (r1 - r0) * k - a / 2], lift = Math.sin(Math.PI * k) * 0.035, left = X.clone().applyQuaternion(this.root.quaternion);
+    const feet = { L: this.rig.at('Bip01 L Foot'), R: this.rig.at('Bip01 R Foot') };
+    this.root.position.addScaledVector(left, ((fl + fr) / 2) * w).addScaledVector(UP, -0.012 * w);
+    this.root.updateMatrixWorld(true);
+    for (const side of ['L', 'R'] as const) {
+      const moving = side === (n === 0 || n === 3 ? 'L' : 'R');
+      const to = feet[side].addScaledVector(left, (side === 'L' ? fl : fr) * w).addScaledVector(UP, (moving ? lift : 0) * w);
+      this.rig.reach(`Bip01 ${side} Thigh`, `Bip01 ${side} Calf`, `Bip01 ${side} Foot`, to, Z.clone().applyQuaternion(this.root.quaternion), true);
+      this.flatFoot(side, w);
+    }
   }
 
-  /** Turns a bone by part of the gaze, in world space, on top of the clip. */
-  private bend(bone: THREE.Object3D, bodyYaw: number, part: number) {
-    const parent = bone.parent!;
-    parent.updateWorldMatrix(true, false);
-    const pq = parent.getWorldQuaternion(new THREE.Quaternion());
-    const look = bodyYaw + this.gaze.yaw * part;
-    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(Math.cos(look), 0, -Math.sin(look)), -this.gaze.pitch * part)
-      .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.gaze.yaw * part));
-    bone.quaternion.premultiply(pq.clone().invert().multiply(q).multiply(pq));
+  /** The part of a shared pose that depends on where the other body is. Call after both bodies have been updated. */
+  touch(p: RolePose, w: number, other: Body, anchor: { x: number; z: number; yaw: number }): void {
+    if (w <= 0) return;
+    const fit = other.rig.shoulder / 1.36, heading = this.root.quaternion;
+    if (p.face) {
+      const { from, to, spine } = p.face, chain = [['Bip01 Spine1', spine ?? 0.35], ['Bip01 Spine2', spine ?? 0.35], ['Bip01 Neck', 0.8]] as const;
+      this.rig.lean(chain.map(([n, k]) => [n, k]), () => this.rig.point('Bip01 Head', from), other.rig.point('Bip01 Head', to), w, 1);
+    }
+    for (const c of p.contacts) {
+      const s = c.hand, arm = `Bip01 ${s} UpperArm`, fore = `Bip01 ${s} Forearm`, hand = `Bip01 ${s} Hand`;
+      const target = c.to === 'space'
+        ? vec([c.offset[0], 0, c.offset[2]]).applyAxisAngle(UP, anchor.yaw).add(new THREE.Vector3(anchor.x, c.offset[1], anchor.z))
+        : (c.to === 'self' ? this : other).rig.point(c.bone ?? 'Bip01 Spine2', c.offset, c.to === 'self' ? 1 : fit);
+      const pole = vec(c.elbow ?? [s === 'L' ? 0.6 : -0.6, -1, -0.3]).applyQuaternion(heading).normalize();
+      this.rig.reach(arm, fore, hand, this.rig.at(hand).lerp(target, w), pole);
+      if (c.fingers && c.palm) this.rig.aimHand(s, vec(c.fingers).applyQuaternion(heading), vec(c.palm).applyQuaternion(heading), w);
+      if (c.curl) this.rig.curl(s, c.curl * w);
+    }
   }
 
-  private face(dt: number, talk: number) {
+  private face(dt: number, talk: number, p: RolePose | null, w: number) {
     const a = this.avatar, b = this.blink, e = this.eyes;
     b.next -= dt;
     if (b.next <= 0) { b.t = 0; b.next = 2 + Math.random() * 4; }
     b.t += dt;
-    const lid = b.t < 0.07 ? b.t / 0.07 : Math.max(0, 1 - (b.t - 0.07) / 0.13);
+    const shut = (p?.eyesClosed ?? 0) * w;
+    this.lids += (shut - this.lids) * smooth(5, dt);
+    const lid = Math.max(this.lids, b.t < 0.07 ? b.t / 0.07 : Math.max(0, 1 - (b.t - 0.07) / 0.13));
     a.setMorph('AK_09_EyeBlinkLeft', lid); a.setMorph('AK_10_EyeBlinkRight', lid);
+    this.smile += (0.16 + ((p?.smile ?? 0.16) - 0.16) * w - this.smile) * smooth(4, dt);
+    a.setMorph('AK_44_MouthSmileLeft', this.smile); a.setMorph('AK_45_MouthSmileRight', this.smile);
 
     e.next -= dt;
     if (e.next <= 0) { e.next = 0.6 + Math.random() * 2.6; e.tx = (Math.random() - 0.5) * 0.36; e.ty = (Math.random() - 0.5) * 0.2; }

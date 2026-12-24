@@ -67,8 +67,7 @@ function Person({ id, x, z, yaw, own }: { id: string; x: number; z: number; yaw:
   const speed = Number(q.get('speed') ?? 0), pitch = Number(q.get('pitch') ?? 0), turn = Number(q.get('turn') ?? 0), talk = Number(q.get('talk') ?? 0);
   useFrame((_, dt) => {
     if (!body) return;
-    body.root.position.set(x, 0, z);
-    body.update(Math.min(dt, 0.05), { yaw, look: yaw + turn, pitch, speed, talk });
+    body.update(Math.min(dt, 0.05), { x, z, yaw, look: yaw + turn, pitch, speed, talk });
   }, -2);
   return body ? <primitive object={body.root} /> : null;
 }

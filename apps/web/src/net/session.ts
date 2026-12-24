@@ -1,62 +1,55 @@
-import { CODE_REPLACED, INTERP_DELAY_MS, InterpBuffer, TICKS_PER_SEC, type ChatLine, type MoveMsg, type PlayerView, type Pose } from '@s2t/shared';
+import { CODE_REPLACED, INTERP_DELAY_MS, InterpBuffer, PAIRS, TICKS_PER_SEC, itemById, type Asked, type ChatLine, type CookView, type Doorstep, type LifeView, type MoveMsg, type PairId, type PairView, type PlayerView, type Pose, type Reaction, type ThingView, type Unwrapped, type WishName, type WishOf, type WorkResult } from '@s2t/shared';
 import { Client, type Room } from '@colyseus/sdk';
-import { get, set } from '../store';
-import { live } from '../world';
+import { get, set, tell } from '../store';
+import { live, serverNow } from '../world';
+import { SERVER, api, forget, signOut, token } from './account';
 import { startVoice, stopVoice } from './voice';
 
-export const SERVER = (import.meta.env.VITE_SERVER_URL as string | undefined) || 'http://localhost:2567';
-const KEY = 's2t.home';
-type HomeStateView = { players: Map<string, PlayerView> };
+type HomeStateView = { players: Map<string, PlayerView>; things: Map<string, ThingView>; pair?: PairView; cook?: CookView };
 type Room_ = Room<unknown, HomeStateView>;
 
 let room: Room_ | null = null;
 let buffer = new InterpBuffer(INTERP_DELAY_MS);
 let still: Pose | null = null;
+let letGo = { id: '', at: 0 };
 let lastT = -1, lastSent = 0, last = '';
 
-export const savedToken = (): string | null => localStorage.getItem(KEY);
-export const forget = (): void => { localStorage.removeItem(KEY); };
+type Person = { name: string; avatar: string };
+const card = (p: Person) => ({ ...p, adult: true, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
 
-const MESSAGES: Record<string, string> = {
-  no_such_code: 'That code does not open a home. Check it with your partner: codes work once, for 48 hours.',
-  slow_down: 'Too many tries. Wait ten minutes and try again.',
-  signed_out: 'This browser is no longer signed in to a home.',
-  bad_request: 'Please fill in your name and confirm that you are 18 or over.',
-};
-
-export async function api<T>(path: string, body: unknown): Promise<T> {
-  let r: Response;
+/** Finds out where this person belongs: signing in, choosing a home, waiting at the door, or inside. */
+export async function arrive(): Promise<void> {
   try {
-    r = await fetch(`${SERVER}/api/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-  } catch { throw new Error('The house server did not answer. Check your connection and try again.'); }
-  const j = (await r.json().catch(() => ({}))) as T & { error?: string };
-  if (!r.ok) throw Object.assign(new Error(MESSAGES[j.error ?? ''] ?? 'Something went wrong. Please try again.'), { kind: j.error });
-  return j;
+    if (!(await token())) { set({ phase: 'sign_in' }); return; }
+    const { state } = await api<{ state: 'new' | 'asking' | 'home' }>('me');
+    if (state === 'home') await enter();
+    else if (state === 'asking') { set({ phase: 'asking' }); setTimeout(() => { if (get().phase === 'asking') void arrive(); }, 1500); }
+    else set((s) => ({ phase: 'start', error: s.phase === 'asking' ? 'They did not open the door this time. Ask your partner for the new code.' : s.error }));
+  } catch (e) {
+    if ((e as { kind?: string }).kind === 'signed_out') { forget(); set({ phase: 'sign_in', error: null }); } else set({ phase: 'lost', error: (e as Error).message });
+  }
 }
-
-export async function createHome(name: string, avatar: string): Promise<void> {
-  const r = await api<{ token: string }>('homes', { name, avatar, adult: true });
-  localStorage.setItem(KEY, r.token);
-  await enter();
-}
-export async function joinHome(code: string, name: string, avatar: string): Promise<void> {
-  const r = await api<{ token: string }>('homes/join', { code, name, avatar, adult: true });
-  localStorage.setItem(KEY, r.token);
-  await enter();
+export async function createHome(p: Person): Promise<void> { await api('homes', card(p)); await enter(); }
+export async function joinHome(code: string, p: Person): Promise<void> { await api('homes/join', { ...card(p), code }); await arrive(); }
+export async function leaveAndSignOut(): Promise<void> {
+  const r = room;
+  room = null;
+  stopVoice();
+  await r?.leave();
+  await signOut();
+  location.assign('/');
 }
 
 type Seat = Parameters<Client['consumeSeatReservation']>[0];
 export async function enter(): Promise<void> {
-  const token = savedToken();
-  if (!token) return;
   set({ phase: 'entering', error: null });
   try {
-    const r = await api<{ seat: Seat; memberId: string; name: string; code: string | null }>('enter', { token });
-    set({ memberId: r.memberId, name: r.name, code: r.code });
+    const r = await api<{ seat: Seat; memberId: string; name: string }>('enter');
+    set({ memberId: r.memberId, name: r.name });
     wire((await new Client(SERVER).consumeSeatReservation(r.seat)) as unknown as Room_, r.memberId);
-    void startVoice(token);
+    void startVoice();
   } catch (e) {
-    if ((e as { kind?: string }).kind === 'signed_out') { forget(); set({ phase: 'start', error: (e as Error).message }); }
+    if ((e as { kind?: string }).kind === 'signed_out') { forget(); set({ phase: 'sign_in', error: (e as Error).message }); }
     else set({ phase: 'lost', error: (e as Error).message });
   }
 }
@@ -70,7 +63,9 @@ function wire(r: Room_, me: string) {
   r.onMessage<ChatLine>('chat', (line) => set((s) => ({ chat: [...s.chat, line].slice(-200), unread: s.chatOpen || line.from === me ? s.unread : s.unread + 1 })));
   r.onMessage<string>('chat_deleted', (id) => set((s) => ({ chat: s.chat.filter((l) => l.id !== id) })));
   r.onMessage<{ x: number; z: number }>('correct', (p) => { live.correct = p; });
+  hear(r);
   r.onStateChange((state) => {
+    mirror(state, me);
     const mine = state.players.get(me);
     if (mine && !placed) {
       placed = true;
@@ -81,7 +76,7 @@ function wire(r: Room_, me: string) {
     state.players.forEach((p, id) => { if (id !== me) other = p; });
     const p = other as PlayerView | null, was = get().partner;
     if (!p) { if (was) { set({ partner: null }); buffer = new InterpBuffer(INTERP_DELAY_MS); still = null; lastT = -1; } return; }
-    if (!was || was.online !== p.online || was.name !== p.name || was.avatar !== p.avatar) set({ partner: { name: p.name, avatar: p.avatar, online: p.online }, code: null });
+    if (!was || was.online !== p.online || was.name !== p.name || was.avatar !== p.avatar) set({ partner: { name: p.name, avatar: p.avatar, online: p.online } });
     if (p.t !== lastT) {
       lastT = p.t;
       still = { x: p.x, y: p.y, z: p.z, yaw: p.yaw, look: p.look, pitch: p.pitch, speed: p.speed };
@@ -94,11 +89,70 @@ function wire(r: Room_, me: string) {
     if (room !== r) return;
     room = null;
     stopVoice();
-    set({ reconnecting: false, partner: null, phase: code === CODE_REPLACED ? 'replaced' : 'lost', error: null });
+    set({ reconnecting: false, partner: null, asked: null, waiting: null, panel: null, moment: null, phase: code === CODE_REPLACED ? 'replaced' : 'lost', error: null });
     document.exitPointerLock();
   });
   r.send('hello');
+  r.send('clock', Date.now());
+  const tick = setInterval(() => { if (room === r) r.send('clock', Date.now()); else clearInterval(tick); }, 20_000);
 }
+
+const SORRY: Record<string, string> = {
+  taken: 'Someone is already there.', partner_away: 'Your partner is not here right now.', busy: 'One thing at a time.', partner_busy: 'They are in the middle of something.',
+  too_far: 'Come a little closer first.', hands_full: 'Hands are full. Put it down first.', nothing_to_eat: 'There is nothing on the table yet. Cook something first.', nothing_to_wash: 'Everything is clean.',
+  no_room: 'There is no room left on it.', enough_work_today: 'Three sessions are enough for today.', not_enough_coins: 'You do not have enough coins for that yet.', go_to_shop: 'The shop is in the inventory room.',
+  no_partner_yet: 'Wait until your partner has moved in.', mood_is_fine: 'They are doing all right. A hug is always welcome.', not_for_you: 'That one is not for you.',
+};
+/** Everything the server says that is not part of the shared picture of the house. */
+function hear(r: Room_) {
+  r.onMessage<LifeView>('life', (life) => {
+    const was = get().life;
+    set({ life });
+    if (was && life.level > was.level) tell('Your home has reached a new level.');
+  });
+  r.onMessage<Doorstep>('door', (door) => set({ door }));
+  r.onMessage<Asked>('asked', (asked) => set({ asked }));
+  r.onMessage<{ id: string; action: string; until: number }>('ask_sent', (waiting) => set({ waiting }));
+  r.onMessage<{ id: string; why: string }>('ask_closed', ({ id, why }) => {
+    if (get().waiting?.id === id && (why === 'not_now' || why === 'no_answer')) tell('Not right now. That is all right.');
+    set((s) => ({ asked: s.asked?.id === id ? null : s.asked, waiting: s.waiting?.id === id ? null : s.waiting }));
+  });
+  r.onMessage<string>('sorry', (why) => tell(SORRY[why] ?? 'That did not work. Try again.'));
+  r.onMessage<NonNullable<ReturnType<typeof get>['work']>>('work', (work) => { document.exitPointerLock(); set({ work, panel: 'work' }); });
+  r.onMessage<WorkResult>('work_result', (result) => set({ result, work: null, panel: 'result' }));
+  r.onMessage<Unwrapped>('unwrapped', (unwrapped) => { document.exitPointerLock(); set({ unwrapped, panel: 'unwrapped' }); });
+  r.onMessage<{ item: string }>('gift_opened', ({ item }) => tell(`They opened it: ${itemById(item)?.name ?? 'your gift'}.`));
+  r.onMessage<{ meal: string; cook: string }>('rate_meal', (rate) => { document.exitPointerLock(); set({ rate, panel: 'rate' }); });
+  r.onMessage<{ kind: string; reaction: Reaction }>('reaction', ({ kind, reaction }) => tell({ loved: `They loved the ${kind}.`, nice: `They liked the ${kind}.`, not_for_me: `The ${kind} was not for them. Now you know.` }[reaction]));
+  r.onMessage<{ at: number; server: number }>('clock', ({ at, server }) => { const now = Date.now(); if (now - at < 1500) live.clock = server - (at + now) / 2; });
+}
+/** Copies what is drawn every frame out of the synced state, and tells the screen when something changed. */
+function mirror(state: HomeStateView, me: string) {
+  live.partnerId = '';
+  state.players.forEach((p, id) => { const who = id === me ? 'me' : 'partner'; live.seat[who] = p.seat; live.busy[who] = p.busy; live.carry[who] = p.carry; if (id !== me) live.partnerId = id; });
+  if (!live.partnerId) live.seat.partner = live.busy.partner = live.carry.partner = '';
+  const p = state.pair, c = state.cook, s = get();
+  live.pair = p?.id ? { id: p.id, action: p.action, a: p.a, b: p.b, object: p.object, x: p.x, z: p.z, yaw: p.yaw, askedAt: p.askedAt, startAt: p.startAt, stopAt: p.stopAt || (letGo.id === p.id ? letGo.at : 0) } : null;
+  live.cook = c?.recipe ? { recipe: c.recipe, step: c.step, stepAt: c.stepAt, chop: c.chop, stir: c.stir } : null;
+  live.things.clear();
+  state.things.forEach((t, id) => { live.things.set(id, { kind: t.kind, place: t.place, by: t.by, to: t.to, dirty: t.dirty }); });
+  live.thingsVersion = [...live.things].map(([id, t]) => `${id}${t.place}${t.dirty}`).join() + live.carry.me + live.carry.partner;
+  const moment = live.pair && !live.pair.stopAt ? live.pair.action : null, seated = !!live.seat.me, busy = live.busy.me;
+  if (moment !== s.moment || seated !== s.seated || busy !== s.busy) set({ moment, seated, busy });
+  const step = live.cook, mine = !!step && step[step.step % 2 ? 'stir' : 'chop'] === me;
+  if (!step !== !s.cooking || step?.step !== s.cooking?.step || step?.stepAt !== s.cooking?.stepAt) set({ cooking: step ? { recipe: step.recipe, step: step.step, stepAt: step.stepAt, mine } : null });
+}
+
+export function wish<K extends WishName>(name: K, what: WishOf<K>): void { room?.send(name, what); }
+/** Letting go is felt at once by whoever presses X. The server ends it for both. */
+export const stopAll = (): void => {
+  const p = live.pair;
+  if (p && !p.stopAt) { letGo = { id: p.id, at: Math.max(serverNow(), p.askedAt) }; p.stopAt = letGo.at; set({ moment: null }); }
+  room?.send('stop');
+};
+export const ask = (action: PairId, object?: string): void => { wish('ask', { action, object }); };
+export const askLabel = (action: string): string => PAIRS[action as PairId].label;
+export { serverNow };
 
 export const partnerPose = (now: number): Pose | null => buffer.at(now) ?? still;
 
@@ -116,6 +170,7 @@ export function sendMove(now: number): void {
   room.send('move', { ...msg, t: Math.round(performance.timeOrigin + now) });
 }
 
+export const inRoom = (): boolean => !!room;
 export const say = (text: string): void => { room?.send('chat', { text }); };
 export const unsay = (id: string): void => { room?.send('chat_delete', id); };
 export const debugRoom = (): Room_ | null => room;

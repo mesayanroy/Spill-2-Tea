@@ -1,0 +1,73 @@
+import { ASK_RANGE, LOW_MOOD, OBJECTS, PAIRS, REACH, VERBS, footprint, reach, roomAt, type PairId } from '@s2t/shared';
+import { get, set } from '../store';
+import { placed } from '../house/Things';
+import { ask, askLabel, wish } from '../net/session';
+import { live } from '../world';
+
+export type Choice = { label: string; run: () => void };
+export type Focus = { key: string; name: string; choices: Choice[] };
+
+const has = { eye: 1.6 };
+/** Distance along the view to an upright box, or Infinity. */
+function hit(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, d: [number, number, number]): number {
+  const o = [live.me.x, live.seat.me ? 1.15 : has.eye, live.me.z], lo = [x0, y0, z0], hi = [x1, y1, z1];
+  let near = 0, far = Infinity;
+  for (let i = 0; i < 3; i++) {
+    const v = Math.abs(d[i]!) < 1e-6 ? 1e-6 : d[i]!, a = (lo[i]! - o[i]!) / v, b = (hi[i]! - o[i]!) / v;
+    near = Math.max(near, Math.min(a, b)); far = Math.min(far, Math.max(a, b));
+  }
+  return near <= far ? near : Infinity;
+}
+
+/** What the player is looking at, and what can be done with it. The first choice is the main one. */
+export function look(): Focus | null {
+  const s = get(), me = live.me;
+  if (s.moment || s.busy || !live.room) return null;
+  const c = Math.cos(me.pitch), d: [number, number, number] = [Math.sin(me.look) * c, Math.sin(me.pitch), Math.cos(me.look) * c];
+  const found: { far: number; focus: Focus }[] = [], here = live.partner && s.partner?.online && roomAt(live.partner.x, live.partner.z) === live.room;
+  const carrying = live.things.get(live.carry.me);
+
+  for (const t of placed()) {
+    const far = hit(t.at[0] - 0.17, t.at[1] - 0.03, t.at[2] - 0.17, t.at[0] + 0.17, t.at[1] + 0.22, t.at[2] + 0.17, d);
+    if (far > REACH + 0.6 || t.dirty) continue;
+    const mine = t.kind === 'gift' && t.to === s.memberId, take = { label: 'Pick it up', run: () => wish('take', { thing: t.id }) }, open = { label: 'Open the gift', run: () => wish('open', { thing: t.id }) };
+    const choices = mine ? [open] : carrying ? [] : [take];
+    if (t.kind === 'dish' && t.place === 'dining_table') choices.unshift(...eating(!!here));
+    if (choices.length) found.push({ far: far - 0.3, focus: { key: t.id, name: t.kind === 'dish' ? 'Vegetable pulao' : mine ? 'A gift for you' : 'Your gift', choices } });
+  }
+  for (const o of OBJECTS) {
+    if (o.room !== live.room || !o.verbs.length || reach(o, me.x, me.z) > REACH || live.seat.me.startsWith(`${o.id}/`)) continue;
+    const f = footprint(o), far = hit(f.x0 - 0.05, 0, f.z0 - 0.05, f.x1 + 0.05, f.height + 0.05, f.z1 + 0.05, d);
+    if (far === Infinity) continue;
+    const use = (verb: string, label = VERBS[verb as keyof typeof VERBS].label): Choice => ({ label, run: () => wish('use', { object: o.id, verb }) }), two = (id: PairId): Choice => ({ label: askLabel(id), run: () => ask(id, o.id) });
+    const dirty = [...live.things.values()].some((t) => t.dirty), choices: Choice[] = [];
+    if (carrying && o.verbs.includes('put_down')) choices.push(use('put_down', carrying.kind === 'gift' ? 'Leave the gift here' : 'Put the dish here'));
+    for (const v of o.verbs) {
+      if (v === 'put_down') continue;
+      if (v === 'shop') choices.push({ label: 'Browse the shop', run: () => { document.exitPointerLock(); set({ panel: 'shop' }); } });
+      else if (v === 'wrap') { if (!carrying && s.partner && s.life?.items.some((i) => i.state === 'stored')) choices.push({ label: 'Wrap a gift', run: () => { document.exitPointerLock(); set({ panel: 'wrap' }); } }); }
+      else if (v === 'cuddle') { if (here) choices.push(two('cuddle'), two('head_on_shoulder'), two('lap_rest')); }
+      else if (v === 'sleep') { if (here) choices.push(two('sleep'), two('sleep_back')); }
+      else if (v === 'cook') { if (!carrying) choices.push(...(here ? [two('cook')] : []), use('cook', 'Cook alone')); }
+      else if (v === 'tea') { if (!carrying) choices.push(...(here ? [two('tea')] : []), use('tea', 'Make tea for one')); }
+      else if (v === 'eat') { if ([...live.things.values()].some((t) => t.kind === 'dish' && !t.dirty && t.place === o.id)) choices.push(...eating(!!here)); }
+      else if (v === 'wash') { if (dirty) choices.push(use('wash')); }
+      else choices.push(use(v));
+    }
+    if (choices.length) found.push({ far, focus: { key: o.id, name: o.name, choices } });
+  }
+  return found.sort((a, b) => a.far - b.far)[0]?.focus ?? null;
+}
+const eating = (here: boolean): Choice[] => [...(here ? [{ label: 'Eat together', run: () => ask('eat', 'dining_table') }] : []), { label: 'Eat', run: () => wish('use', { object: 'dining_table', verb: 'eat' }) }];
+
+/** Everything two people can do where they stand, when they look at each other from nearby. */
+export function withPartner(): Focus | null {
+  const s = get(), p = live.partner, me = live.me;
+  if (!p || !s.partner?.online || s.moment || s.busy || live.seat.me) return null;
+  const far = Math.hypot(p.x - me.x, p.z - me.z), off = Math.abs(Math.atan2(Math.sin(Math.atan2(p.x - me.x, p.z - me.z) - me.look), Math.cos(Math.atan2(p.x - me.x, p.z - me.z) - me.look)));
+  if (far > ASK_RANGE || off > 0.6 || roomAt(p.x, p.z) !== live.room) return null;
+  const gift = live.things.get(live.carry.me);
+  const ids = (Object.keys(PAIRS) as PairId[]).filter((id) => { const a = PAIRS[id]; return a.where === 'stand' && (!a.hidden || (id === 'give' && gift?.kind === 'gift')) && (!a.needsLowMood || (s.life?.partner?.mood ?? 100) < LOW_MOOD); });
+  if (gift?.kind === 'gift') ids.sort((a, b) => Number(b === 'give') - Number(a === 'give'));
+  return { key: 'partner', name: s.partner.name, choices: ids.map((id) => ({ label: askLabel(id), run: () => ask(id) })) };
+}
