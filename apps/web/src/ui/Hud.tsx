@@ -42,7 +42,7 @@ export function Hud() {
       <div key={room ?? 'garden'} className="roomname">{room ? ROOM_INFO[room].name : 'Garden'}</div>
       <div className="status">
         {s.reconnecting && <p className="warn">Reconnecting…</p>}
-        <p data-testid="partner">{s.partner ? `${s.partner.name} is ${s.partner.online ? 'home' : 'reconnecting'}` : 'Your partner is not home yet'}</p>
+        <p data-testid="partner">{s.partner ? `${s.partner.name} is ${s.partner.online ? 'home' : s.partner.asleep ? 'asleep' : 'reconnecting'}` : 'Your partner is not home yet'}</p>
         <button data-testid="voice" onClick={toggleMute} disabled={s.voice !== 'on' && s.voice !== 'muted'}>{VOICE[s.voice]}</button>
       </div>
       {s.door.asking ? (

@@ -141,6 +141,20 @@ export const lit = (id: string, hex = '#ffdca8'): THREE.MeshStandardMaterial => 
 export const lampGlass = (id: string): THREE.MeshStandardMaterial => once(`lit ${id}`, () => new THREE.MeshStandardMaterial({ color: '#fff4de', emissive: '#ffcf8f', emissiveIntensity: 2.2, roughness: 0.6 }));
 export const stoneTop = (): THREE.MeshStandardMaterial => once('stone top', () => pbr('marble_01', 1.4, { color: '#efe8dc', roughness: 0.45 }));
 
+/** One material for everything painted, or everything woven, in a room. Colour, roughness and metalness come with each corner of a shape, see `Kit.build`. */
+export const shared = (kind: 'paint' | 'fabric'): THREE.MeshStandardMaterial => once(`shared ${kind}`, () => {
+  const m = kind === 'fabric' ? new THREE.MeshStandardMaterial({ vertexColors: true, map: weave(), bumpMap: weave(), bumpScale: 0.6, roughness: 1 }) : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1 });
+  if (kind === 'fabric') return m;
+  m.onBeforeCompile = (s) => {
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 surf; varying vec2 vSurf;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvSurf = surf;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vSurf;').replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor *= vSurf.x;').replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor *= vSurf.y;');
+  };
+  m.customProgramCacheKey = () => 'surf';
+  return m;
+});
+/** Which of the two a material may be folded into, if any. */
+export const foldsInto = (m: THREE.MeshStandardMaterial): 'paint' | 'fabric' | null => (m.name.startsWith('fabric ') ? 'fabric' : m.name.startsWith('paint ') || ['trim', 'brass', 'iron', 'tile'].includes(m.name) ? 'paint' : null);
+
 export const M = {
   get ceiling() { return once('ceiling', () => new THREE.MeshStandardMaterial({ color: '#f4eee3', roughness: 0.95, shadowSide: THREE.DoubleSide })); },
   get trim() { return once('trim', () => new THREE.MeshStandardMaterial({ color: '#efe7d9', roughness: 0.55 })); },

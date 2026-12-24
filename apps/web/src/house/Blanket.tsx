@@ -6,7 +6,7 @@ import type { Body } from '../avatar/Body';
 import { live } from '../world';
 import { fabric } from './materials';
 
-const NX = 34, NZ = 36, TOP = 0.572;
+const NX = 34, NZ = 36, TOP = 0.572, HANG = 0.24; // the hem hangs level, however high somebody's knees are
 /** Bones a blanket lies on, with the thickness of the body there. */
 const UNDER: readonly (readonly [from: string, to: string, r0: number, r1: number])[] = [
   ['Bip01 Spine2', 'Bip01 Pelvis', 0.125, 0.14],
@@ -17,10 +17,13 @@ const UNDER: readonly (readonly [from: string, to: string, r0: number, r1: numbe
 export class Blanket {
   readonly mesh: THREE.Mesh;
   private now: Float32Array;
+  /** How far tall people's feet push the cloth out over the end of the bed. */
+  private out: Float32Array;
+  private foot: number;
   private grid: { x: number; z: number; drop: number }[] = [];
   private turn = 0;
   constructor(private bed: Pick<HouseObject, 'at' | 'yaw' | 'model'>) {
-    const [w, , d] = bed.model.size, half = w / 2 + 0.012, hang = 0.24, z0 = -0.34, z1 = d / 2 - 0.02;
+    const [w, , d] = bed.model.size, half = w / 2 + 0.012, hang = HANG, z0 = -0.34, z1 = d / 2 - 0.02;
     const g = new THREE.PlaneGeometry(1, 1, NX, NZ), across = (half + hang) * 2;
     for (let j = 0; j <= NZ; j++) for (let i = 0; i <= NX; i++) {
       const u = (i / NX - 0.5) * across, over = Math.max(0, Math.abs(u) - half), v = z0 + (z1 + hang - z0) * (j / NZ), end = Math.max(0, v - z1);
@@ -29,7 +32,7 @@ export class Blanket {
     g.getAttribute('uv').needsUpdate = true;
     const uv = g.getAttribute('uv');
     for (let k = 0; k < uv.count; k++) uv.setXY(k, uv.getX(k) * across, uv.getY(k) * (z1 - z0));
-    this.now = new Float32Array(this.grid.length).fill(TOP);
+    this.now = new Float32Array(this.grid.length).fill(TOP); this.out = new Float32Array(this.grid.length); this.foot = z1;
     const mat = fabric(bed.model.colour ?? '#c7b9a4').clone();
     mat.side = THREE.DoubleSide;
     this.mesh = new THREE.Mesh(g, mat);
@@ -43,7 +46,7 @@ export class Blanket {
     const p = this.mesh.geometry.getAttribute('position');
     for (const [k, c] of this.grid.entries()) {
       const fold = 0.006 * Math.sin(c.x * 21 + c.z * 5) * Math.sin(c.z * 13 - c.x * 3), y = this.now[k]! + fold;
-      p.setXYZ(k, c.x + (c.drop ? 0.012 * Math.sin(c.z * 24 + c.x * 24) * Math.sign(c.x) * Math.min(1, c.drop * 8) : 0), Math.max(0.1, y - c.drop), c.z);
+      p.setXYZ(k, c.x + (c.drop ? 0.012 * Math.sin(c.z * 24 + c.x * 24) * Math.sign(c.x) * Math.min(1, c.drop * 8) : 0), Math.max(0.1, y - c.drop * (1 + Math.max(0, y - TOP) / HANG)), c.z + this.out[k]!);
     }
     p.needsUpdate = true;
     this.mesh.geometry.computeVertexNormals();
@@ -63,13 +66,16 @@ export class Blanket {
     const k = 1 - Math.exp(-dt * 2 * 7);
     let moved = 0;
     for (const [i, g] of this.grid.entries()) {
-      let y = TOP;
+      let y = TOP, out = 0;
+      const end = THREE.MathUtils.smoothstep(g.z, this.foot - 0.3, this.foot);
       for (const [x, py, z, r] of points) {
         const d2 = ((x - g.x) ** 2 + (z - g.z) ** 2) / (r * r);
+        if (end && z > this.foot - 0.12) out = Math.max(out, (z + 0.13 - this.foot) * Math.exp(-(((x - g.x) / 0.2) ** 4)) * end);
         if (d2 < 16) y = Math.max(y, TOP + (py + r + 0.05 - TOP) * (d2 < 1.6 ? 1 : Math.exp(-(d2 - 1.6) * 0.3)));
       }
       const step = (y - this.now[i]!) * k;
-      this.now[i]! += step; moved = Math.max(moved, Math.abs(step));
+      const push = (out - this.out[i]!) * k;
+      this.now[i]! += step; this.out[i]! += push; moved = Math.max(moved, Math.abs(step), Math.abs(push));
     }
     if (moved > 2e-5) this.write();
   }

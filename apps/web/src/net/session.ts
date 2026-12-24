@@ -77,7 +77,8 @@ function wire(r: Room_, me: string) {
     state.players.forEach((p, id) => { if (id !== me) other = p; });
     const p = other as PlayerView | null, was = get().partner;
     if (!p) { if (was) { set({ partner: null }); buffer = new InterpBuffer(INTERP_DELAY_MS); still = null; lastT = -1; } return; }
-    if (!was || was.online !== p.online || was.name !== p.name || was.avatar !== p.avatar) set({ partner: { name: p.name, avatar: p.avatar, online: p.online } });
+    if (was && was.asleep !== p.asleep) { buffer = new InterpBuffer(INTERP_DELAY_MS); lastT = -1; }
+    if (!was || was.online !== p.online || was.asleep !== p.asleep || was.name !== p.name || was.avatar !== p.avatar) set({ partner: { name: p.name, avatar: p.avatar, online: p.online, asleep: p.asleep } });
     if (p.t !== lastT) {
       lastT = p.t;
       still = { x: p.x, y: p.y, z: p.z, yaw: p.yaw, look: p.look, pitch: p.pitch, speed: p.speed };

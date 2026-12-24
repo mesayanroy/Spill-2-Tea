@@ -2,6 +2,7 @@ import type { HouseObject, ModelKind } from '@s2t/shared';
 import * as THREE from 'three';
 import { FITTINGS } from './fittings';
 import { PLAY } from './games';
+import { TRIMMINGS } from './trimmings';
 import { GYM, barbell, dumbbell } from './gym';
 import { Kit, cabinet, wood, type Make, type Mat } from './kit';
 import { M, fabric, glow, lit, paint, stoneTop } from './materials';
@@ -33,6 +34,7 @@ const MAKE: Record<ModelKind, Make> = {
   ...FITTINGS,
   ...GYM,
   ...PLAY,
+  ...TRIMMINGS,
   sofa(k, o, w, h, d) {
     const c = fabric(o.model.colour!), n = 3, arm = 0.17, seat = (w - arm * 2) / n;
     for (const x of [-1, 1]) for (const z of [-1, 1]) k.rod(M.walnut, 0.014, 0.13, [x * (w / 2 - 0.12), 0, z * (d / 2 - 0.12)], 0.022);

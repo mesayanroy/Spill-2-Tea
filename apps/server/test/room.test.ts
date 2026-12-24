@@ -237,6 +237,30 @@ describe.concurrent('a home for two, over the network', () => {
     await wait(200);
     expect(b.me.avatar).toBe('Male_Adult_08');
   });
+  it('shows who is away asleep in bed, and lets them wake up where they were', async () => {
+    const { a, b } = await couple();
+    put('ball_room', a, b);
+    const was = { x: serverPlayer(b).x, z: serverPlayer(b).z };
+    await b.room.leave(true);
+    const bed = await until(() => { const p = a.room.state.players.get(b.id); return p?.asleep && p; }, 'the partner in bed');
+    expect([bed.online, bed.seat, a.me.asleep]).toEqual([false, 'main_bed/right', false]); expect(bed.outfit.length).toBeGreaterThan(2);
+    a.clear(); a.send('ask', { action: 'cuddle', object: 'main_bed' }); expect(await until(() => a.last('sorry'), 'no answer from a sleeper')).toBe('partner_away');
+    put('main_bedroom', a); a.send('use', { object: 'main_bed', verb: 'lie' }); await until(() => a.me.seat === 'main_bed/left', 'the free side');
+    const again = await Player.enter(b.token);
+    await until(() => !a.room.state.players.get(b.id)!.asleep, 'waking up');
+    expect([again.me.online, again.me.seat]).toEqual([true, '']); expect(Math.hypot(again.me.x - was.x, again.me.z - was.z)).toBeLessThan(0.8);
+    await a.room.leave(true); await again.room.leave(true); await wait(200);
+    const first = await Player.enter(a.token); // an empty house, with the other one asleep from the start
+    expect(first.room.state.players.get(b.id)).toMatchObject({ name: 'Ben', asleep: true, online: false });
+  });
+  it('keeps what is painted, and does not sell it', async () => {
+    const { a } = await couple(), coins = a.life.coins;
+    put('inventory', a); a.send('buy', { item: 'painting_1', key: 'k1234567' }); await wait(150); expect(a.life.items).toEqual([]);
+    put('studio', a); Object.assign(serverPlayer(a), { x: 32.6, z: 9.9 }); a.send('use', { object: 'easel', verb: 'paint_picture' });
+    await until(() => a.me.carry, 'the finished picture', 20_000);
+    await until(() => a.life.items.length, 'it in the list');
+    expect([a.room.state.things.get(a.me.carry)!.what, a.life.items[0]!.item, a.life.coins]).toEqual(['painting_1', 'painting_1', coins]);
+  }, 30_000);
   it('plays for two: only the one with the ball shoots, the server keeps score, X ends it for both', async () => {
     const { a, b } = await couple(), g = a.room.state.game, hearts = b.life.hearts;
     put('indoor_games', a, b);

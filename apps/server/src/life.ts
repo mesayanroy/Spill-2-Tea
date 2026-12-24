@@ -1,6 +1,6 @@
 import {
   CARE, COINS_START, DRIVE, PANTRY, PET_START, changePet, petThrough, DAILY_COST, NEEDS_START, PAID_SESSIONS_PER_DAY, PAIR_COINS_PER_DAY, TASKS_PER_SESSION,
-  bondGain, change, daysBetween, health, heartsFor, houseDay, itemById, levelFor, liveThrough, neglectBond, neglectCoins, neglectHearts,
+  bondGain, change, daysBetween, health, heartsFor, houseDay, itemById, PAINTINGS, levelFor, liveThrough, neglectBond, neglectCoins, neglectHearts,
   pairCoins, pay, promotion, reactionEffect, recipeById, withinDay,
   type CareId, type JobId, type LifeView, type Needs, type FloorSpot, type NeedsChange, type PetCard, type ThingKind, type PetNeeds, type Reaction, type TaskView,
 } from '@s2t/shared';
@@ -159,7 +159,7 @@ export class Life {
   /** Returns the id of something that went straight to its place outside, instead of to the shelves. */
   buy(home: string, member: string, itemId: string, key: string): Promise<string | null> {
     const item = itemById(itemId);
-    if (!item) return Promise.reject(new Refused('no_such_item'));
+    if (!item?.price) return Promise.reject(new Refused('no_such_item'));
     return this.change(home, async (sql, h) => {
       const parks = item.stands === 'drive';
       if (parks && (await sql('select 1 from owned_items where home_id = $1 and item = $2', [home, item.id])).length) refuse('one_car');
@@ -297,6 +297,16 @@ export class Life {
       const mine = n.from_id === member;
       if (mine) await sql('delete from notes where id = $1', [id]); else await this.saveNeeds(sql, this.who(h, member), { mood: 5 });
       return { from: this.who(h, n.from_id).name, mine, text: n.text, at: n.at.getTime() };
+    });
+  }
+  /** A picture painted at the easel. It is theirs, like anything bought, and comes off the easel into their hands. */
+  painted(home: string, member: string): Promise<{ id: string; item: string } | null> {
+    return this.change(home, async (sql) => {
+      const old = (await sql<{ item: string }>(`select item from owned_items where home_id = $1 and item like 'painting%'`, [home])).map((x) => x.item);
+      if (old.length >= 24) return null; // the walls are full, painting stays a pleasure
+      const n = (id: string) => old.filter((x) => x === id).length, item = [...PAINTINGS].sort((a, b) => n(a.id) - n(b.id))[0]!.id;
+      const [o] = await sql<{ id: string }>(`insert into owned_items (home_id, owner_id, item, state) values ($1, $2, $3, 'placed') returning id`, [home, member, item]);
+      return { id: o!.id, item };
     });
   }
   /** Takes something of one's own out of store, into the hands. */

@@ -2,7 +2,7 @@ import type { HouseObject, Vec3 } from '@s2t/shared';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { M, paint, stoneTop } from './materials';
+import { M, foldsInto, paint, shared, stoneTop } from './materials';
 
 export type Mat = THREE.MeshStandardMaterial;
 export type Parts = Map<Mat, THREE.BufferGeometry[]>;
@@ -21,12 +21,27 @@ export class Kit {
   }
   /** A box with softened edges. `p` is the centre of its base. */
   box(mat: Mat, w: number, h: number, d: number, p: Vec3, r = 0.008, turn?: Turn) {
-    this.put(mat, new RoundedBoxGeometry(w, h, d, r > 0.02 ? 4 : 1, Math.min(r, w / 2.01, h / 2.01, d / 2.01)), [p[0], p[1] + h / 2, p[2]], turn);
+    this.put(mat, new RoundedBoxGeometry(w, h, d, r > 0.05 ? 3 : r > 0.02 ? 2 : 1, Math.min(r, w / 2.01, h / 2.01, d / 2.01)), [p[0], p[1] + h / 2, p[2]], turn);
   }
   rod(mat: Mat, r: number, h: number, p: Vec3, r2 = r, turn?: Turn, sides = 14) { this.put(mat, new THREE.CylinderGeometry(r2, r, h, sides), [p[0], p[1] + h / 2, p[2]], turn); }
   turned(mat: Mat, profile: readonly (readonly [number, number])[], p: Vec3, sides = 24) { this.put(mat, new THREE.LatheGeometry(profile.map(([x, y]) => new THREE.Vector2(x, y)), sides), p); }
-  build(): THREE.Mesh[] {
-    return [...this.parts].map(([mat, list]) => {
+  /** `fold` is for things that never change colour: everything painted becomes one mesh, everything woven another. */
+  build(fold = false): THREE.Mesh[] {
+    let parts = this.parts;
+    if (fold) {
+      parts = new Map();
+      for (const [mat, list] of this.parts) {
+        const kind = foldsInto(mat), into = kind ? shared(kind) : mat;
+        for (const g of kind ? list : []) {
+          const n = g.getAttribute('position').count, c = new Float32Array(n * 3), s = new Uint8Array(n * 2);
+          for (let i = 0; i < n; i++) { mat.color.toArray(c, i * 3); s[i * 2] = Math.round(mat.roughness * 255); s[i * 2 + 1] = Math.round(mat.metalness * 255); }
+          g.setAttribute('color', new THREE.BufferAttribute(c, 3));
+          if (kind === 'paint') g.setAttribute('surf', new THREE.BufferAttribute(s, 2, true));
+        }
+        parts.set(into, [...(parts.get(into) ?? []), ...list]);
+      }
+    }
+    return [...parts].map(([mat, list]) => {
       const mesh = new THREE.Mesh(mergeGeometries(list)!, mat);
       mesh.castShadow = mesh.receiveShadow = true;
       return mesh;

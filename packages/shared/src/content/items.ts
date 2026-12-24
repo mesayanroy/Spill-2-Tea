@@ -72,5 +72,8 @@ export const ITEMS: readonly Item[] = [
     ['teddy', 'Very large bear', 350, '#b08d57', 'Takes a whole armchair', floor('plush', 0.8, 1, 0.8)], ['small_car', 'Small red car', 9000, '#b03a35', 'It waits in the drive', { shape: 'car', stands: 'drive', size: [1.7, 1.45, 3.8] }],
   ]),
 ];
-export const itemById = (id: string): Item | undefined => ITEMS.find((x) => x.id === id);
+/** Not for sale: what somebody painted at the easel. Each one is a different picture. */
+export const PAINTINGS: readonly Item[] = ([['The hills at six', '#e39a5d', 1, 0.7], ['Our street, late', '#22324f', 0.9, 0.9], ['Two circles', '#efe0bd', 0.7, 0.9], ['The bay', '#8fb3bb', 1.1, 0.7], ['Rain on a window', '#5e6f86', 0.7, 1], ['A table for two', '#c4703f', 0.9, 0.7]] as const)
+  .map(([name, colour, w, h], i) => ({ id: `painting_${i + 1}`, name, kind: 'art', price: 0, line: 'Painted at home', colour, ...wall(w, h) }));
+export const itemById = (id: string): Item | undefined => ITEMS.find((x) => x.id === id) ?? PAINTINGS.find((x) => x.id === id);
 export const CARD_MAX = 200;

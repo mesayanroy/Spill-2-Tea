@@ -7,6 +7,8 @@ export const ROOM_NAME = 'home';
 export const TICKS_PER_SEC = 15;
 export const INTERP_DELAY_MS = 120;
 export const RECONNECT_SECONDS = 60;
+/** Someone whose line is dead this long is shown asleep. They wake up where they were. */
+export const NAP_SECONDS = 20;
 
 /** No I, L, O, U, 0 or 1: easy to read out over the phone. */
 export const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTVWXYZ23456789';
@@ -39,7 +41,7 @@ export const CODE_REPLACED = 4100;
 
 export type PlayerView = {
   name: string; avatar: string; x: number; y: number; z: number; yaw: number; look: number; pitch: number;
-  speed: number; motion: string; t: number; online: boolean;
+  speed: number; motion: string; t: number; online: boolean; /** Not here, but asleep in bed. */ asleep: boolean;
   /** "object/anchor" while sitting, lying or standing at something. */
   seat: string;
   /** Thing in their hands, or empty. */

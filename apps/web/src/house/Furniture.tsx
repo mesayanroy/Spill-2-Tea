@@ -9,9 +9,12 @@ import { furnish } from './models';
 /** All furniture, from the registry. One group per room, shown only when the room can be seen. */
 export function Furniture() {
   const rooms = useMemo(() => {
-    const kits = new Map<RoomId, Kit>();
-    for (const o of OBJECTS) { const k = kits.get(o.room) ?? new Kit(); furnish(k, o); kits.set(o.room, k); }
-    return [...kits].map(([id, k]) => ({ id, meshes: k.build() }));
+    const kits = new Map<RoomId, Map<string, Kit>>();
+    for (const o of OBJECTS) { // big rooms in pieces, so that what is behind you is not drawn
+      const cells = kits.get(o.room) ?? new Map<string, Kit>(), cell = `${Math.floor(o.at[0] / 7.5)}/${Math.floor(o.at[2] / 9)}`, k = cells.get(cell) ?? new Kit();
+      furnish(k, o); cells.set(cell, k); kits.set(o.room, cells);
+    }
+    return [...kits].map(([id, cells]) => ({ id, meshes: [...cells.values()].flatMap((k) => k.build(true)) }));
   }, []);
   const refs = useRef(new Map<RoomId, Group>());
   useFrame(() => { for (const [id, g] of refs.current) g.visible = live.visible.has(id); });

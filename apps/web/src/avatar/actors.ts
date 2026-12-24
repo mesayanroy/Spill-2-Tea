@@ -11,6 +11,7 @@ type Who = 'me' | 'partner';
 /** Where each stood when the current moment began. */
 const start = { id: '', me: null as Spot | null, partner: null as Spot | null };
 
+const DREAMING: RolePose = { at: [0, 0, 0], yaw: 0, clip: 'idle', spine: [0, 0, 0], neck: [0, 0, 0], head: [0, 14, 0], eyesClosed: 1, contacts: [] };
 /** What one of the two is doing right now: walking, on furniture, or in a shared moment. */
 export function driveOf(who: Who, walking: Pose): Omit<Drive, 'talk'> {
   const base = { look: walking.look, pitch: walking.pitch }, p = live.pair, now = serverNow(), id = who === 'me' ? get().memberId : live.partnerId;
@@ -22,6 +23,7 @@ export function driveOf(who: Who, walking: Pose): Omit<Drive, 'talk'> {
   }
   const seat = live.seat[who], r = seat ? restOf(seat) : null;
   if (live.game && live.busy[who] === 'play') return { ...base, ...spotInGame(who, walking), pose: poseInGame(who), w: 1 };
+  if (r && who === 'partner' && get().partner?.asleep) return { ...base, x: r.x, z: r.z, yaw: r.yaw, lift: r.lift, speed: 0, rest: r.rest, clip: null, pose: DREAMING, w: 1 };
   if (r) return { ...base, x: r.x, z: r.z, yaw: r.yaw, lift: r.lift, speed: doing(live.busy[who] || p?.action || '')?.hands === 'run' ? 2.3 : 0, rest: r.rest, clip: null, pose: handsFor(who), w: 1 };
   return { ...base, x: walking.x, z: walking.z, yaw: walking.yaw, speed: walking.speed, pose: handsFor(who), w: 1 };
 }

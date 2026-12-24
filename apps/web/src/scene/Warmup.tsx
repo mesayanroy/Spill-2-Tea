@@ -46,7 +46,7 @@ export function Warmup({ effects }: { effects: boolean }) {
     if (m.stage === 'load') {
       scene.visible = false; // drawing before the sky is there would compile everything twice
       const { partner } = get();
-      if (!late && (loading || !scene.environment || !live.body.me || (partner?.online && !live.body.partner))) { m.frames = 0; return; }
+      if (!late && (loading || !scene.environment || !live.body.me || (partner && !live.body.partner))) { m.frames = 0; return; }
       if (++m.frames < 3) return; // let React put everything in the scene
       m.stage = 'compile';
       scene.visible = true;

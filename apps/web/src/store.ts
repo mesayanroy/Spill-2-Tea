@@ -4,7 +4,7 @@ import { create } from 'zustand';
 import { autoQuality, chosenQuality, type Quality } from './quality';
 
 export type Phase = 'checking' | 'sign_in' | 'link_sent' | 'start' | 'asking' | 'entering' | 'home' | 'replaced' | 'lost';
-export type Partner = { name: string; avatar: string; online: boolean };
+export type Partner = { name: string; avatar: string; online: boolean; asleep: boolean };
 export type Tod = 'dawn' | 'day' | 'golden' | 'night';
 
 export type Panel = 'shop' | 'wrap' | 'bag' | 'work' | 'result' | 'unwrapped' | 'rate' | 'menu' | 'adopt' | 'pet' | 'note' | 'note_read' | 'fetch' | 'recipes' | 'closet' | null;

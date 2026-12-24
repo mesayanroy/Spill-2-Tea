@@ -1,7 +1,7 @@
 import { GOAL, RIM, SPOT, type ModelKind } from '@s2t/shared';
 import * as THREE from 'three';
 import type { Kit, Make } from './kit';
-import { M, fabric, net, paint } from './materials';
+import { M, fabric, lit, net, paint } from './materials';
 
 const line = () => paint('#f4f1e6', 0.85), steel = () => paint('#e9ecec', 0.3, 0.2);
 /** A painted line on the floor, `w` by `d`. */
@@ -44,5 +44,7 @@ export const PLAY = {
     k.box(paint('#d9572b', 0.35, 0.3), 0.14, 0.012, RIM.board - RIM.x - RIM.r, [0, y - 0.006, z + (RIM.board - RIM.x - RIM.r) / 2], 0.002);
     for (const s of [-1, 1]) k.box(M.iron, 0.04, 0.04, 0.12, [s * 0.3, 0.3, z - 0.09], 0.004);
   },
+  film_screen(k, _o, w, h, d) { k.box(paint('#f1ece0', 0.5), w + 0.12, 0.1, d, [0, h, 0], 0.03); k.rod(M.brass, 0.0025, 0.34, [w / 2 + 0.03, h - 0.34, 0.03]); k.put(M.brass, new THREE.SphereGeometry(0.012, 12, 8), [w / 2 + 0.03, h - 0.35, 0.03]); },
+  projector(k, o, w, h, d) { k.rod(M.iron, 0.012, h - 0.11, [0, 0.11, 0]); k.box(paint('#ece6da', 0.4), w, 0.11, d, [0, 0, 0], 0.025); k.put(M.iron, new THREE.CylinderGeometry(0.036, 0.036, 0.03, 28), [-0.07, 0.055, d / 2 + 0.01], [Math.PI / 2, 0, 0]); k.put(lit(o.id, '#26323a'), new THREE.CircleGeometry(0.028, 28), [-0.07, 0.055, d / 2 + 0.0265]); for (let i = 0; i < 5; i++) k.box(paint('#3b3b40'), 0.09, 0.006, 0.004, [0.07, 0.025 + i * 0.013, d / 2], 0.001); },
   scoreboard(k, _o, w, h, d) { k.box(M.walnut, w, h, d - 0.01, [0, 0, -0.005], 0.012); k.box(paint('#14161a', 0.35), w - 0.07, h - 0.07, 0.006, [0, 0.035, d / 2 - 0.008], 0.002); },
 } satisfies Partial<Record<ModelKind, Make>>;

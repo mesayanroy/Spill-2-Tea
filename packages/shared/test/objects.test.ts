@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DOINGS, DOORS, ITEMS, OBJECTS, OPEN_ROOMS, PAIRS, REACH, STOVE, ROOMS, ROOM_IDS, SOLID_OBJECTS, VERBS, WINDOWS, aimSpot, findPath, footprint, isFree, itemById, misplaced, objectById, reach, roomAt, spotOf, standingPlace, toHouse } from '../src';
+import { DOINGS, DOORS, ITEMS, OBJECTS, OPEN_ROOMS, PAIRS, REACH, STOVE, ROOMS, ROOM_IDS, SOLID_OBJECTS, VERBS, WALLS, WINDOWS, aimSpot, findPath, footprint, isFree, itemById, misplaced, objectById, reach, roomAt, spotOf, standingPlace, toHouse } from '../src';
 
 const unique = (ids: string[]) => expect(new Set(ids).size).toBe(ids.length);
 
@@ -59,6 +59,14 @@ describe('objects', () => {
 });
 
 describe('content', () => {
+  it('hangs what hangs on the face of a wall, not inside it or in the air', () => {
+    for (const o of OBJECTS.filter((x) => ['picture', 'towel_rail', 'utensils', 'hooks', 'scoreboard', 'film_screen', 'whiteboard', 'mirror'].includes(x.model.kind))) {
+      const axis = Math.abs(Math.sin(o.yaw)) > 0.5 ? 'x' : 'z', at = axis === 'x' ? o.at[0] : o.at[2], along = axis === 'x' ? o.at[2] : o.at[0];
+      const gaps = WALLS.filter((w) => w.axis === axis && w.kind !== 'railing' && along > w.from && along < w.to).map((w) => Math.abs(w.at - at) - w.thickness / 2 - o.model.size[2] / 2);
+      const gap = gaps.sort((a, b) => Math.abs(a) - Math.abs(b))[0]!;
+      expect.soft(gap, `${o.id} is ${(gap * 100).toFixed(1)} cm off its wall`).toBeGreaterThan(-0.021); expect.soft(gap, o.id).toBeLessThan(0.08);
+    }
+  });
   it('has at least 80 things in the shop, some to stand and some to hang', () => { expect(ITEMS.length).toBeGreaterThanOrEqual(80); expect(new Set(ITEMS.map((i) => i.stands)).size).toBe(4); });
   it('has unique items with sensible prices', () => { unique(ITEMS.map((i) => i.id)); for (const i of ITEMS) expect.soft(i.price).toBeGreaterThan(0); });
   it('gives each paired action a gentle question', () => { for (const [id, p] of Object.entries(PAIRS)) { expect(p.id).toBe(id); expect.soft(p.ask).toContain('{name}'); } });
