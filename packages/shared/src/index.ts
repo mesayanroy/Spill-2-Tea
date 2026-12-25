@@ -19,6 +19,7 @@ export * from './objects/pairs';
 export * from './content/items';
 export * from './content/recipes';
 export * from './content/looks';
+export * from './content/stations';
 export * from './objects/placing';
 export * from './work/types';
 export * from './life/view';

@@ -5,6 +5,8 @@ import { leaveAndSignOut, wish } from '../net/session';
 import { set, tell, useStore } from '../store';
 import { live } from '../world';
 import { tap } from '../player/touch';
+import { Plan } from './Plan';
+import { Remote, Volume } from './Remote';
 import { Closet } from './Closet';
 import { Sheet, close } from './Sheet';
 
@@ -24,6 +26,8 @@ export function Panels() {
   if (panel === 'fetch') return <Fetch />;
   if (panel === 'recipes') return <Recipes />;
   if (panel === 'closet') return <Closet />;
+  if (panel === 'map') return <Plan />;
+  if (panel === 'remote') return <Remote />;
   return null;
 }
 
@@ -161,6 +165,8 @@ function Bag() {
           <div className="choices">{([['rough', 'A rough day'], ['fine', 'Fine'], ['good', 'Good']] as const).map(([mood, label]) => <button key={mood} onClick={() => { wish('mood', { mood }); close(); }}>{label}</button>)}</div>
           <h3>The weather</h3>
           <label className="check"><input type="checkbox" checked={rainy} onChange={(e) => { wish('weather', { rain: e.target.checked }); }} /> It may rain here now and then</label>
+          <h3>Sound</h3>
+          <Volume />
           <h3>Leaving</h3>
           {isGuest ? <p className="quiet">Just close the page. This browser keeps your key, and your partner sees you asleep in bed.</p> : <button onClick={() => void leaveAndSignOut()}>Sign out</button>}
         </div>

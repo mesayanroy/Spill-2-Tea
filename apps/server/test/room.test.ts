@@ -298,6 +298,43 @@ describe.concurrent('a home for two, over the network', () => {
     await until(() => a.life.items.length, 'it in the list');
     expect([a.room.state.things.get(a.me.carry)!.what, a.life.items[0]!.item, a.life.coins]).toEqual(['painting_1', 'painting_1', coins]);
   }, 30_000);
+  it('has one remote control for both: the station, and one thing at a time in a room', async () => {
+    const { a, b } = await couple(), s = b.room.state as unknown as { on: Map<string, boolean>; tuned: Map<string, string> };
+    expect(s.tuned.get('tv')).toBe('sea');
+    put('entry', a); a.send('tune', { set: 'tv', station: 'match' }); await wait(120);
+    expect([s.tuned.get('tv'), s.on.get('tv')], 'not from another room').toEqual(['sea', false]);
+    put('living_room', a, b);
+    a.send('tune', { set: 'tv', station: 'nonsense' }); a.send('tune', { set: 'tv', station: 'match' });
+    await until(() => s.tuned.get('tv') === 'match' && s.on.get('tv'), 'the match');
+    b.send('tune', { set: 'speaker_1', station: 'sunday' });
+    await until(() => s.on.get('speaker_1') && !s.on.get('tv'), 'music, and a quiet television');
+    a.send('power', { object: 'tv', on: true });
+    await until(() => s.on.get('tv') && !s.on.get('speaker_1'), 'the television, and quiet speakers');
+    expect(await HomeRoom.life.stations((rooms.get(a.room.roomId) as { homeId: string }).homeId)).toEqual(new Map([['tv', 'match'], ['speaker_1', 'sunday']])); // both are kept
+  }, 30_000);
+  it('passes voice signals and speech on only while both have joined, and only to the other', async () => {
+    const { a, b } = await couple(), hi = { kind: 'offer', data: 'v=0' }, sound = new Uint8Array([1, 2, 3, 250]);
+    a.send('signal', hi); a.room.sendBytes('speech', sound); await wait(80);
+    a.send('voice', { on: true }); await until(() => (b.room.state.players.get(a.id) as PlayerView).voice, 'the news that Asha joined');
+    a.send('signal', hi); a.room.sendBytes('speech', sound); await wait(100);
+    expect([b.count('signal'), b.count('speech')]).toEqual([0, 0]);
+    b.send('voice', { on: true }); await until(() => (a.room.state.players.get(b.id) as PlayerView).voice, 'both');
+    a.send('signal', hi); a.send('signal', { kind: 'gossip', data: 'x' }); a.room.sendBytes('speech', sound); a.room.sendBytes('speech', new Uint8Array(9000));
+    await until(() => b.count('speech') && b.count('signal'), 'the voice'); await wait(80);
+    expect(b.last('signal')).toEqual(hi); expect([...(b.last<Uint8Array>('speech')!)]).toEqual([...sound]);
+    expect([b.count('signal'), b.count('speech'), a.count('signal'), a.count('speech')]).toEqual([1, 1, 0, 0]);
+    b.send('voice', { on: false }); await until(() => !(a.room.state.players.get(b.id) as PlayerView).voice, 'Ben leaving');
+    a.room.sendBytes('speech', sound); await wait(80); expect(b.count('speech')).toBe(1);
+  }, 30_000);
+  it('sees a jump and a run, keeps feet from flying, and passes on an invitation to a place', async () => {
+    const { a, b } = await couple();
+    put('passage_s', a, b); await wait(60);
+    const { x, z } = serverPlayer(a), at = { x, z }, move = (x: number, y: number, speed: number) => { a.send('move', { x, y, z: at.z, yaw: 0, look: 0, pitch: 0, speed, motion: speed > 2.5 ? 'run' : 'idle', t: Date.now(), n: 0 }); };
+    move(at.x, 0.4, 0); await until(() => Math.abs(b.room.state.players.get(a.id)!.y - 0.4) < 0.001, 'the jump');
+    move(at.x, 5, 0); await until(() => b.room.state.players.get(a.id)!.y > 0.45, 'something'); expect(b.room.state.players.get(a.id)!.y).toBeLessThan(0.6);
+    move(at.x + 0.2, 0, 3.4); await until(() => b.room.state.players.get(a.id)!.motion === 'run', 'the run');
+    a.send('meet', { x: 16, z: 18 }); expect(await until(() => b.last('meet'), 'the invitation')).toEqual({ x: 16, z: 18, from: 'Asha' }); expect(a.count('meet')).toBe(0);
+  }, 30_000);
   it('plays for two: only the one with the ball shoots, the server keeps score, X ends it for both', async () => {
     const { a, b } = await couple(), g = a.room.state.game, hearts = b.life.hearts;
     put('indoor_games', a, b);

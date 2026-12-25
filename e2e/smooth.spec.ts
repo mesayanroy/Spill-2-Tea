@@ -31,11 +31,10 @@ test('two people share a house, see each other walk smoothly, and hear each othe
   expect(Math.hypot(sa.me.x - sb.partner!.x, sa.me.z - sb.partner!.z)).toBeLessThan(0.1);
   expect(sa.room).toBe('main_kitchen');
 
-  test.info().annotations.push({ type: 'voice', description: process.env.LIVEKIT_URL ? 'tested' : 'no LiveKit, label checked only' });
+  // Both join the voice chat. With LiveKit keys it goes that way, and otherwise from browser to browser.
+  for (const p of [a, b]) await p.getByTestId('voice').click();
   for (const p of [a, b]) {
-    if (process.env.LIVEKIT_URL) {
-      await expect(p.getByTestId('voice')).toHaveText('Mic on');
-      await expect.poll(async () => (await snap(p)).talk, { intervals: [50] }).toBeGreaterThan(0.02);
-    } else await expect(p.getByTestId('voice')).toHaveText('Voice is not set up on this server');
+    await expect(p.getByTestId('voice')).toHaveText('Mic on', { timeout: 20_000 });
+    await expect.poll(async () => (await snap(p)).talk, { intervals: [50] }).toBeGreaterThan(0.02);
   }
 });

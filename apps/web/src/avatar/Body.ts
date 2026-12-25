@@ -25,6 +25,8 @@ export type Drive = {
   step?: { side: number; every: number; t: number } | null;
   /** Standing on something, like a treadmill: metres above the floor. */
   lift?: number;
+  /** How much of that is a jump: the knees come up, and landing is heard. */
+  air?: number;
   /** Falling to the own left, in radians, as a keeper does. */
   tilt?: number;
   /** How much of the gaze still moves the head. */
@@ -59,6 +61,9 @@ export class Body {
   private clock = Math.random() * 100;
   private mouth = 0;
   private turning = 0;
+  /** Metres off the floor in a jump. */
+  air = 0;
+  private run = 0; private fly = 0; private dip = 0;
   private settled = 0; // 0 on the feet, 1 on the furniture
   private lastRest: Rest | null = null;
   private smile = 0.16;
@@ -134,6 +139,7 @@ export class Body {
     this.root.updateMatrixWorld(true);
     if (d.step && w > 0) this.sway(d.step, w);
     if (d.pose?.crouch) this.crouch(d.pose.crouch * w);
+    this.stride(dt, d, rest);
 
     const space = this.root.quaternion, breath = Math.sin(this.clock * 1.55 + (d.side ?? 0) * Math.PI);
     if (d.pose && w > 0) {
@@ -169,7 +175,7 @@ export class Body {
     if (v > 0.12) {
       this.play('walk', 0.25);
       const own = clipInfo(this.clips.clipFor('walk', this.avatar)!)?.speed ?? 1.2;
-      if (this.anim.current) this.anim.current.timeScale = clamp(d.speed / own, -2, 2); // feet match the ground
+      if (this.anim.current) this.anim.current.timeScale = clamp(d.speed / own, -2, d.speed > 2.4 ? 2.3 : 2) * (1 - 0.75 * this.fly); // feet match the ground
       this.idleFor = 0;
     } else if (Math.abs(this.turning) > 0.9) {
       this.play(this.turning > 0 ? 'turn_left_90' : 'turn_right_90', 0.2, true);
@@ -181,6 +187,35 @@ export class Body {
     }
   }
   private heading = 0;
+
+  /** Running and jumping. The avatars bring no clips for either, so the walk is taken further: longer strides, bent arms, a lean. */
+  private stride(dt: number, d: Drive, rest: Rest | null) {
+    const air = rest ? 0 : d.air ?? 0;
+    if (this.air > 0.02 && air <= 0.02) this.dip = 1;
+    this.air = air; this.dip *= Math.exp(-9 * dt);
+    const v = rest || d.lift && !air ? 0 : d.speed;
+    this.run += (THREE.MathUtils.smoothstep(v, 2.3, 3.2) - this.run) * smooth(7, dt);
+    this.fly += (Math.min(1, air / 0.2) - this.fly) * smooth(20, dt);
+    const k = this.run * (1 - this.fly), f = d.pose ? 0 : this.fly, space = this.root.quaternion, deg = THREE.MathUtils.radToDeg;
+    if (k > 0.01) {
+      const ahead = Z.clone().applyQuaternion(space), swing = (from: string, to: string) => { const a = this.rig.at(from), b = this.rig.at(to).sub(a); return Math.atan2(b.dot(ahead), -b.y); };
+      for (const s of ['L', 'R'] as const) {
+        const thigh = swing(`Bip01 ${s} Thigh`, `Bip01 ${s} Calf`), shin = swing(`Bip01 ${s} Calf`, `Bip01 ${s} Foot`), arm = swing(`Bip01 ${s} UpperArm`, `Bip01 ${s} Forearm`), flex = Math.max(0, thigh - shin);
+        this.rig.bend(`Bip01 ${s} Thigh`, [-(deg(thigh) * 0.55 + 9) * k, 0, 0], space);
+        this.rig.bend(`Bip01 ${s} Calf`, [(deg(flex) * 0.75 + 8) * k, 0, 0], space);
+        if (!d.pose) { this.rig.bend(`Bip01 ${s} UpperArm`, [-(deg(arm) * 1.1 - 6) * k, 0, 0], space); this.rig.bend(`Bip01 ${s} Forearm`, [-68 * k, 0, 0], space); }
+      }
+      this.rig.bend('Bip01 Spine1', [10 * k, 0, 0], space); this.rig.bend('Bip01 Neck', [-6 * k, 0, 0], space);
+      const low = Math.min(this.rig.at('Bip01 L Foot').y, this.rig.at('Bip01 R Foot').y) - this.root.position.y - this.rig.ankle;
+      this.root.position.y -= (low - 0.025) * k; // the lower foot meets the floor, with a little spring
+      this.root.updateMatrixWorld(true);
+    }
+    if (f > 0.01) for (const [s, thigh, calf, arm, fore] of [['L', -44, 66, -34, -36], ['R', -16, 46, -16, -44]] as const) {
+      this.rig.bend(`Bip01 ${s} Thigh`, [thigh * f, 0, 0], space); this.rig.bend(`Bip01 ${s} Calf`, [calf * f, 0, 0], space);
+      this.rig.bend(`Bip01 ${s} UpperArm`, [arm * f, 0, 0], space); this.rig.bend(`Bip01 ${s} Forearm`, [fore * f, 0, 0], space);
+    }
+    if (this.dip > 0.03 && !d.pose) this.crouch(0.11 * this.dip);
+  }
 
   /** Puts the hips on the cushion and, when sitting, the feet on the floor. */
   private settle(r: Rest, s: number, pose?: RolePose | null) {

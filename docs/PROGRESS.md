@@ -1,6 +1,6 @@
 # Progress
 
-**Current gate: 4.** Gates 1, 2 and 3 pass on this machine. Only the public deploy of Gate 1 is open. It waits for hosting logins.
+**Current gate: 4.** Gates 1, 2 and 3 pass. The game is live at https://spill-2-tea.vercel.app, without accounts and without an outside database. Where it runs and how to update it: Hosting, below.
 
 ## Working, and how it was checked
 | What | Check |
@@ -16,9 +16,15 @@
 | Gate 3: 33 things to do alone or together, switches, curtains, mirrors, both stairs and the gym, a dog or cat that learns commands | `e2e/doings.spec.ts`, `e2e/pet.spec.ts`, photographs |
 | Baking, the dishwasher, the fridge, notes, the pantry, dinner by candlelight, a light show, bought things carried and placed or hung | `e2e/household.spec.ts`, photographs |
 | Closet and character creator: 16 people, clothes in own colours and patterns, clothes designed for the other, hair, make-up, stubble, 14 accessories. Seen by both, kept after logging back in | `e2e/closet.spec.ts`, room and unit tests, all 16 avatars photographed |
-| Phones and tablets, lying on their side: every action has a button that says what it does, one thumb walks and the other looks | `e2e/touch.spec.ts`: a phone with a laptop, a small phone with a tablet, real touch events in emulated devices, photographs. Not yet tried on a real phone |
+| Phones and tablets, lying on their side: every action has a button that says what it does, one thumb walks and the other looks. Map, Remote, Jump, Run and voice chat have buttons too | `e2e/touch.spec.ts`: a phone with a laptop, a small phone with a tablet, real touch events in emulated devices, photographs. Not yet tried on a real phone |
 | Rooms are furnished, and the gym has a barbell and platform, plates, kettlebells, bikes, a rower and a punching bag, each with its own exercise, most of them also for two | `e2e/doings.spec.ts`, photographs of every room |
 | Playing without accounts (`GUESTS=1`), and inviting by link | `apps/server/test/guest.test.ts`, 4 tests |
+| Sound: soft steps that follow the feet and the floor (wood, stone, rug, grass, rubber), the ball, a tune while playing ball, six television stations, five music stations. All of it is made in code (`apps/web/src/sound/`), and both people hear the same bar, because the music follows the house clock | `e2e/together.spec.ts` compares the bar on both sides; `packages/shared/test/stations.test.ts`; levels and pitch measured. No one has judged it by ear yet |
+| The remote control (`F`): stations, on and off, own volume. The server keeps the station, one set plays per room | `e2e/together.spec.ts`, 1 room test, photographs of every station |
+| Voice chat (`V`), only when both have joined: LiveKit if there are keys, else straight between the browsers, else by way of the game server after 9 s. Never recorded | `e2e/together.spec.ts` runs the direct way and the server way, `e2e/smooth.spec.ts` the LiveKit way, 1 room test |
+| Jumping (`Space`) and running (`W` and `Space`), seen and heard by the other. The server checks speed and height | `e2e/together.spec.ts`, room and unit tests, photographs |
+| House plan (`M`): where both are, a pin on any place, arrows on the floor and at the top of the screen to get there, asking the other to come | `e2e/together.spec.ts`, photographs |
+| Keeping a football up on the turf, alone or together | `e2e/together.spec.ts`, photographs |
 | One house clock, four skies that glide into each other, rain with wet ground and drops on the glass, wall clocks with the real time of each of the two | `e2e/sky.spec.ts`, 1 room test, 6 unit tests, photographs of every sky, dry and wet |
 
 ## Performance
@@ -38,9 +44,9 @@ Everything is compiled and uploaded behind the loading screen (`scene/Warmup.tsx
 - Away mode, letters, tucking in the blanket, tea brought to a desk, a joint jar and sending coins are not built.
 - Holding hands: only the asker leads.
 - Sleeping fades to dark and says good morning. It does not turn the house clock forward.
-- Rain has no sound yet, and nobody minds sitting in it on the balcony.
+- Rain, doors, water and the kitchen make no sound yet, and nobody minds sitting in it on the balcony.
 - The garden is bare, there is no skyline.
-- There is no run clip, so hurrying is a fast walk, limited to 2.1 m/s. No quality menu yet (`?quality=low|medium|high`). Phones and tablets start on Low.
+- There are no run or jump clips: both are drawn by a function of the stride (`stride()` in `avatar/Body.ts`). No quality menu yet (`?quality=low|medium|high`). Phones and tablets start on Low.
 
 ## Known problems
 - The browser tests run three at a time. With five, this laptop's graphics chip is starved and tests fail.
@@ -50,7 +56,7 @@ Everything is compiled and uploaded behind the loading screen (`scene/Warmup.tsx
 
 ## Decisions
 - Until there is a hosted database the public game has no accounts. A browser gets a random key on its first visit, the server keeps only its hash, and the email sign-in is not even mounted.
-- The website is on Vercel and the game server is not: Vercel cuts a connection after five minutes and its instances share no memory, and a house lives in the memory of one process.
+- The website is on Vercel, and the game server in a Vercel Sandbox, a small machine of its own, because website functions cannot do it: Vercel cuts a connection after five minutes and its instances share no memory, and a house lives in the memory of one process.
 - A button on a touch screen sends the key a laptop would press. So nothing has to be built twice, and what is added later for the keyboard works there too.
 - `floorplan.png` arrived as an empty file, so the JSON plan could not be compared with the drawing.
 - three 0.187.0 and TypeScript 6.0.3: newer versions break peer ranges. Node 26.15.1 is fetched by pnpm for this project only.
@@ -71,5 +77,16 @@ Everything is compiled and uploaded behind the loading screen (`scene/Warmup.tsx
 - Whenever the server puts someone somewhere, that placing has a number, and steps from before it do not count. Earlier it guessed by time, and on a slow computer people were pulled back into a room they had left.
 - Below 20 pictures a second people used to walk in slow motion. The time between two pictures is now walked in short steps, and each of them is sent.
 
+- `Space` alone jumps, `W` and `Space` runs. A short tap of `Space` while walking is still a jump.
+- Voice needs a yes from both, as every other thing for two. Joining asks for the microphone, leaving gives it back.
+- The server accepts messages up to 32 KB (the default of 4 KB cut the connection while two browsers were arranging a call). Every handler has its own, smaller limit.
+
+## Hosting
+- Website: Vercel project `spill-2-tea`, `vercel deploy --prod` from the repository's folder.
+- Game server: Vercel Sandbox `house-server` in Mumbai (bom1), port 2567. It runs the TypeScript directly, and PGlite writes to `/vercel/data/pg` on its saved disk. `api/house.ts` wakes it up when somebody opens the site.
+- It is put to sleep every 45 minutes. Players see "Reconnecting" and are back by themselves after about 11 seconds.
+- The free plan has monthly limits: 5 hours of computing, 420 GB-hours of memory, 20 GB of traffic. When one is used up, the server rests until the next month; nothing is billed. For steady use take a small server that is always on.
+- The homes exist only on that disk. There is no backup until a real database is connected (`docs/DATABASE.md`).
+
 ## Next
-Gate 4, in this order: sound, levels and milestones, the other jobs, house rules (automation), recipe book, photo frames, onboarding, the landing page story.
+Gate 4, in this order: sounds of rain, doors and water, levels and milestones, the other jobs, house rules (automation), recipe book, photo frames, onboarding, the landing page story.

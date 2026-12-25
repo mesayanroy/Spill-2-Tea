@@ -1,6 +1,6 @@
 import { WALLS, solidSpans } from '../house/walls';
-import { sameFlight } from '../house/stairs';
-import { HURRY_SPEED } from './protocol';
+import { floorY, sameFlight } from '../house/stairs';
+import { JUMP, SPRINT_SPEED } from './protocol';
 
 type P = { x: number; z: number };
 const SLACK = 0.3; // metres of wall end that may be clipped, for a diagonal step through a doorway
@@ -21,6 +21,9 @@ export function crossesWall(a: P, b: P): boolean {
 /** A loose check: the two players trust each other, so this only stops nonsense. */
 export function moveAllowed(a: P, b: P, seconds: number): boolean {
   if (sameFlight(a, b)) return true;
-  const limit = HURRY_SPEED * 1.5 * Math.min(Math.max(seconds, 0), 5) + 0.6;
+  const limit = SPRINT_SPEED * 1.35 * Math.min(Math.max(seconds, 0), 5) + 0.6;
   return Math.hypot(b.x - a.x, b.z - a.z) <= limit && !crossesWall(a, b);
 }
+
+/** Feet are on the floor, or as high above it as a jump goes. */
+export const heightAllowed = (p: P, y: number): number => { const floor = floorY(p.x, p.z); return Math.min(floor + JUMP.height + 0.1, Math.max(floor, y)); };

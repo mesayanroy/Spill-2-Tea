@@ -1,15 +1,19 @@
-import { get, set, unlock } from '../store';
+import { SETS, SET_IDS, objectById, type SetId } from '@s2t/shared';
+import { get, set, tell, unlock } from '../store';
 import { stopAll, wish } from '../net/session';
 import { aiming } from '../house/Things';
 import { guardTo, hold, inGame, letGo, myTurn, press } from '../play/play';
 import { look, withPartner, type Choice, type Focus } from './focus';
+import { live } from '../world';
 
 const keys = new Set<string>();
-export const input = { dx: 0, dy: 0, /** The thumb on the glass: which way, and how far out. */ stick: null as { x: number; z: number; hurry: boolean; slow: number } | null };
+export const input = { dx: 0, dy: 0, /** The thumb on the glass: which way, and how far out. */ stick: null as { x: number; z: number; hurry: boolean; slow: number } | null, /** Running with the thumb: from the button until the thumb rests. */ run: false, /** When a jump was asked for. */ hop: 0 };
 const typing = () => /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName ?? '');
 const still = () => !!get().panel || !!wheel.now;
 
-export const axis = (): { x: number; z: number; hurry: boolean; slow?: number } => (still() ? { x: 0, z: 0, hurry: false } : input.stick && !inGame() ? { ...input.stick } : {
+const ahead = () => keys.has('KeyW') || keys.has('ArrowUp');
+export const axis = (): { x: number; z: number; hurry: boolean; run?: boolean; slow?: number } => (still() ? { x: 0, z: 0, hurry: false } : input.stick && !inGame() ? { ...input.stick, run: input.run } : {
+  run: ahead() && keys.has('Space'),
   x: (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0),
   z: (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0),
   hurry: keys.has('ShiftLeft') || keys.has('ShiftRight'),
@@ -29,11 +33,17 @@ function push(dx: number, dy: number) {
   if (picked !== w.picked) { wheel.now = { ...w, picked }; for (const f of wheel.listeners) f(); }
 }
 
+/** What a remote control would be for in this room: what is playing, or else the first there is. */
+export function setHere(): SetId | null {
+  const here = SET_IDS.filter((id) => objectById(id)!.room === live.room);
+  return here.find((id) => SETS[id].with.some((x) => live.on.get(x))) ?? here[0] ?? null;
+}
+
 /** Milliseconds until a key counts as held. */
 const TAP = 280;
 
-export function bindInput(canvas: HTMLElement, onMute: () => void): () => void {
-  let held = 0, pressed = 0;
+export function bindInput(canvas: HTMLElement, onVoice: () => void): () => void {
+  let held = 0, pressed = 0, space = 0;
   const down = (e: KeyboardEvent) => {
     if (typing()) return;
     const s = get();
@@ -43,13 +53,21 @@ export function bindInput(canvas: HTMLElement, onMute: () => void): () => void {
     if (s.asked && (e.code === 'KeyY' || e.code === 'KeyN')) { wish('answer', { id: s.asked.id, yes: e.code === 'KeyY' }); set({ asked: null }); return; }
     const digit = /^Digit([1-9])$/.exec(e.code);
     if (wheel.now && digit) { choose(Number(digit[1]) - 1); return; }
+    if ((s.panel === 'map' && e.code === 'KeyM') || (s.panel === 'remote' && e.code === 'KeyF')) { set({ panel: null }); return; }
     if (s.panel) return;
     if (inGame()) { if (e.code === 'Space') { e.preventDefault(); if (myTurn()) hold(); else guardTo('up'); } const way = ({ KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', KeyW: 'up', ArrowUp: 'up' } as const)[e.code as 'KeyA']; if (way) guardTo(way); if (way || e.code === 'Space' || e.code === 'KeyS' || e.code === 'ArrowDown') return; }
+    if (e.code === 'Space') { // alone it is a jump, held together with walking ahead it is a run
+      if (e.isTrusted && !s.locked && document.activeElement instanceof HTMLButtonElement) return; // that one is meant for the button
+      e.preventDefault(); space = e.timeStamp;
+      if (input.stick && input.stick.z > 0.3) input.run = !input.run; else if (!ahead()) input.hop = performance.now();
+    }
     keys.add(e.code);
     if (e.code === 'KeyT') { e.preventDefault(); keys.clear(); unlock(); set({ chatOpen: true, unread: 0 }); }
     if (e.code === 'KeyC' && s.pet) { e.preventDefault(); keys.clear(); set({ commanding: true }); }
     if (e.code === 'KeyR') aiming.turn++;
-    if (e.code === 'KeyV') onMute();
+    if (e.code === 'KeyV') onVoice();
+    if (e.code === 'KeyM') { unlock(); keys.clear(); set({ panel: 'map' }); }
+    if (e.code === 'KeyF') { const near = setHere(); if (near) { unlock(); keys.clear(); set({ panel: 'remote', remote: near }); } else tell('The remote works in the living room and in the ball room.'); }
     if (e.code === 'KeyH') set({ help: !s.help });
     if (e.code === 'KeyB') { unlock(); keys.clear(); set({ panel: 'bag' }); }
     if (e.code === 'KeyE' && !wheel.now) { const f = look(); pressed = e.timeStamp; if (f) held = window.setTimeout(() => { held = 0; openWheel(look(), 'KeyE'); }, f.choices.length > 1 ? TAP : 1e7); }
@@ -57,13 +75,13 @@ export function bindInput(canvas: HTMLElement, onMute: () => void): () => void {
   };
   const up = (e: KeyboardEvent) => {
     keys.delete(e.code);
-    if (e.code === 'Space') letGo();
+    if (e.code === 'Space') { letGo(); if (space && e.isTrusted && ahead() && e.timeStamp - space < 170) input.hop = performance.now(); space = 0; } // a short press while walking is a jump too
     if (wheel.now && e.code === wheel.key && wheel.now.picked >= 0) { choose(wheel.now.picked); return; } // with nothing picked it stays open for the numbers
     // When the picture stutters the ring can open although the key was only tapped. What counts is when the key itself went down and up.
     if (e.code === 'KeyE' && wheel.now && wheel.key === 'KeyE' && pressed && e.timeStamp - pressed < TAP) { choose(0); return; }
     if (e.code === 'KeyE' && held) { clearTimeout(held); held = 0; look()?.choices[0]?.run(); }
   };
-  const blur = () => { keys.clear(); press.from = 0; }, mouse = (e: MouseEvent) => { if (e.button || !inGame() || document.pointerLockElement !== canvas) return; if (e.type === 'mouseup') letGo(); else if (myTurn()) hold(); else guardTo('up'); };
+  const blur = () => { keys.clear(); input.run = false; press.from = 0; }, mouse = (e: MouseEvent) => { if (e.button || !inGame() || document.pointerLockElement !== canvas) return; if (e.type === 'mouseup') letGo(); else if (myTurn()) hold(); else guardTo('up'); };
   const move = (e: MouseEvent) => {
     if (document.pointerLockElement !== canvas) return;
     if (wheel.now) push(e.movementX, e.movementY); else { input.dx += e.movementX; input.dy += e.movementY; }

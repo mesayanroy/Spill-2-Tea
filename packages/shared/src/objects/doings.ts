@@ -5,7 +5,7 @@ import type { PetNeeds } from '../pet/pet';
 /** How the hands move meanwhile. The client knows what each of these looks like. */
 export type Hands = 'rub' | 'brush' | 'face' | 'keys' | 'paint' | 'pour' | 'fold' | 'iron' | 'bell' | 'rest' | 'read' | 'write' | 'stretch' | 'look' | 'snack'
   | 'run' | 'curl' | 'squat' | 'bench' | 'legs' | 'push' | 'pull' | 'stroke' | 'feed' | 'type' | 'bake' | 'shoes'
-  | 'lift' | 'kettle' | 'cycle' | 'row' | 'box' | 'barre' | 'sip' | 'strum';
+  | 'lift' | 'kettle' | 'cycle' | 'row' | 'box' | 'barre' | 'sip' | 'strum' | 'juggle';
 type Of = {
   label: string; seconds: number; needs: NeedsChange; hands: Hands;
   /** Steam or foam on the screen. Nobody is ever shown undressed. */
@@ -61,6 +61,7 @@ export const DOINGS = {
   barre: { label: 'Practise at the barre', seconds: 14, rep: 3.2, needs: { fitness: 4, energy: -4, mood: 5 }, hands: 'barre', together: { label: 'Practise at the barre together', ask: '{name} made room at the barre', care: 'sport' } },
   drink_water: { label: 'Drink some water', seconds: 5, needs: { energy: 3, mood: 1 }, hands: 'sip' },
   play_guitar: { label: 'Play the guitar', seconds: 16, needs: { mood: 9 }, hands: 'strum' },
+  juggle: { label: 'Keep the ball up', seconds: 16, needs: { fitness: 4, energy: -4, mood: 6 }, hands: 'juggle', together: { label: 'Keep the ball up together', ask: '{name} flicks the football up to you', care: 'sport' } },
   pull_down: { label: 'Pull the cable down', seconds: 18, rep: 2.6, needs: GYM, hands: 'pull' },
 } as const satisfies Record<string, Of>;
 export type DoingId = keyof typeof DOINGS;

@@ -2,7 +2,7 @@ import { LEVELS, ROOM_INFO, clockText, doing, stairShade, type RoomId } from '@s
 import { useEffect, useReducer, useRef, useState, type FormEvent } from 'react';
 import { askLabel, say, unsay, wish } from '../net/session';
 import { look, withPartner } from '../player/focus';
-import { choose, closeWheel, wheel } from '../player/input';
+import { choose, closeWheel, setHere, wheel } from '../player/input';
 import { beat } from '../avatar/actors';
 import { taken } from '../avatar/moment';
 import { live, serverNow } from '../world';
@@ -11,13 +11,18 @@ import { Command } from '../pet/Command';
 import { GameHud } from '../play/GameHud';
 import { Panels } from './Panels';
 import { Touch } from './Touch';
-import { toggleMute } from '../net/voice';
+import { leaveVoice, voiceKey } from '../net/voice';
+import { setGoal, placeName } from '../player/guide';
+import { Way } from './Plan';
 import { get, set, tell, useStore } from '../store';
 
-const VOICE = {
-  off: 'Voice is off', connecting: 'Voice is connecting', on: 'Mic on', muted: 'Mic muted',
-  denied: 'No microphone. You can still listen', unavailable: 'Voice is not set up on this server',
-} as const;
+/** The voice chat in one line: joining, waiting for the other, and then the microphone. */
+function VoiceLine() {
+  const { voice, line, theirVoice, partner } = useStore(), who = partner?.name ?? 'your partner', inside = voice !== 'off' && voice !== 'asking';
+  const text = voice === 'asking' ? 'Asking for the microphone' : !inside ? (theirVoice ? `${who} is in the voice chat. Join` : 'Join voice chat') : line === 'none' ? `Voice chat, waiting for ${who}` : line === 'connecting' ? 'Voice chat is connecting' : line === 'failed' ? 'Voice chat could not connect'
+    : { on: 'Mic on', muted: 'Mic muted', denied: 'No microphone. You can still listen' }[voice];
+  return <div className="talk"><button data-testid="voice" className={theirVoice && !inside ? 'call' : ''} onClick={voiceKey} disabled={voice === 'asking' || voice === 'denied'}>{text}</button>{inside && <button className="leave" onClick={leaveVoice}>Leave the voice chat</button>}</div>;
+}
 
 /** Phones hand the link straight to the app you write to each other with. */
 const canSend = () => get().touch && 'share' in navigator;
@@ -44,6 +49,8 @@ export function Hud() {
       {!s.touch && <Looking />}
       <Life />
       <Asking />
+      <Meeting />
+      <Way />
       <Command />
       <Cooking />
       <Note />
@@ -53,7 +60,7 @@ export function Hud() {
       <div className="status">
         {s.reconnecting && <p className="warn">Reconnecting…</p>}
         <p data-testid="partner">{s.partner ? `${s.partner.name} is ${s.partner.online ? 'home' : s.partner.asleep ? 'asleep' : 'reconnecting'}` : 'Your partner is not home yet'}</p>
-        <button data-testid="voice" onClick={toggleMute} disabled={s.voice !== 'on' && s.voice !== 'muted'}>{VOICE[s.voice]}</button>
+        <VoiceLine />
         <Times />
       </div>
       {s.door.asking ? (
@@ -73,8 +80,9 @@ export function Hud() {
       {s.help && !s.panel && !s.touch && (
         <dl className="help">
           <dt>W A S D</dt><dd>walk</dd><dt>Mouse</dt><dd>look</dd><dt>Shift</dt><dd>hurry</dd>
+          <dt>Space</dt><dd>jump, with W run</dd><dt>M</dt><dd>map of the house</dd>
           <dt>E</dt><dd>use, hold for more</dd><dt>Q</dt><dd>your partner</dd><dt>X</dt><dd>stop, always</dd>
-          <dt>B</dt><dd>your things</dd><dt>T</dt><dd>chat</dd>{s.pet && <><dt>C</dt><dd>tell {s.pet.name}</dd></>}<dt>V</dt><dd>mute</dd><dt>H</dt><dd>hide this card</dd>
+          <dt>B</dt><dd>your things</dd><dt>T</dt><dd>chat</dd>{s.pet && <><dt>C</dt><dd>tell {s.pet.name}</dd></>}<dt>F</dt><dd>remote control</dd><dt>V</dt><dd>voice chat, mute</dd><dt>H</dt><dd>hide this card</dd>
         </dl>
       )}
       <Chat />
@@ -149,12 +157,13 @@ function Looking() {
     return () => { clearInterval(t); };
   }, []);
   if (panel || commanding) return null;
-  if (moment || busy) return <p className="looking"><kbd>X</kbd> {moment ? 'let go' : 'stop'}</p>;
+  const remote = (moment === 'watch' || busy === 'watch' || seated) && setHere() ? <><kbd>F</kbd> remote control</> : null;
+  if (moment || busy) return <p className="looking"><kbd>X</kbd> {moment ? 'let go' : 'stop'}{remote && <> {remote}</>}</p>;
   return (
     <div className="looking" data-testid="looking">
       {text?.main && <p><b>{text.name}</b> <kbd>E</kbd> {text.main}{text.more && <small> hold for more</small>}</p>}
       {text?.q && <p><kbd>Q</kbd> {text.q}</p>}
-      {seated && <p><kbd>X</kbd> get up</p>}
+      {seated && <p><kbd>X</kbd> get up{remote && <> {remote}</>}</p>}
     </div>
   );
 }
@@ -181,6 +190,20 @@ function Asking() {
     </div>
   );
   return waiting ? <div className="asked"><p>{askLabel(waiting.action)}? Waiting for their answer.{!touch && <> <kbd>X</kbd> never mind</>}</p></div> : null;
+}
+
+/** The partner put a pin on the map and asks me to come. */
+function Meeting() {
+  const { meet, asked, panel } = useStore();
+  useEffect(() => { if (!meet) return; const t = setTimeout(() => { set({ meet: null }); }, 30_000); return () => { clearTimeout(t); }; }, [meet]);
+  if (!meet || asked || panel) return null;
+  const name = placeName(meet.x, meet.z);
+  return (
+    <div className="asked" role="alertdialog" aria-label="Come here" data-testid="meet">
+      <p>{meet.from} would like you to come. Place: {name}.</p>
+      <div className="choices"><button className="primary" onClick={() => { setGoal({ x: meet.x, z: meet.z, name }); set({ meet: null }); }}>Show me the way</button><button onClick={() => { set({ meet: null }); }}>Not now</button></div>
+    </div>
+  );
 }
 
 function Note() {
@@ -224,10 +247,10 @@ function Chat() {
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [chat, chatOpen]);
   const send = (e: FormEvent) => { e.preventDefault(); if (text.trim()) say(text.trim()); setText(''); };
-  if (!chatOpen) return touch ? null : <button className="chatbutton" onClick={() => set({ chatOpen: true, unread: 0 })}>{unread ? `${unread} new` : 'Chat'}</button>;
+  if (!chatOpen) return touch ? null : <div className="corner"><button className="mapbutton" onClick={() => { set({ panel: 'map' }); }}>Map <kbd>M</kbd></button><button className="chatbutton" onClick={() => set({ chatOpen: true, unread: 0 })}>{unread ? `${unread} new` : 'Chat'}</button></div>;
   return (
     <section className="chat" aria-label="Chat">
-      <header><h2>Just the two of you</h2><button onClick={() => set({ chatOpen: false })} aria-label="Close chat">Close</button></header>
+      <header><h2>Just the two of you</h2><button className="tomap" onClick={() => { set({ chatOpen: false, panel: 'map' }); }}>Map</button><button onClick={() => set({ chatOpen: false })} aria-label="Close chat">Close</button></header>
       <div className="lines" data-testid="chat">
         {chat.map((l) => (
           <p key={l.id} className={l.from === memberId ? 'mine' : ''}>

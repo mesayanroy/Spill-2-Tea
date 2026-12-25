@@ -2,8 +2,8 @@ import { PAIRS, doing, spotOf, type Hands, type PairId, type Pose, type RolePose
 import { get } from '../store';
 import { live, serverNow } from '../world';
 import { bakingHands, busyFor, loading } from '../house/oven';
-import { itemById } from '@s2t/shared';
-import { diving, poseInGame, spotInGame } from '../play/play';
+import { floorY, itemById } from '@s2t/shared';
+import { diving, kickNow, poseInGame, spotInGame } from '../play/play';
 import type { Drive } from './Body';
 import { part, restOf, type Spot } from './moment';
 
@@ -22,10 +22,11 @@ export function driveOf(who: Who, walking: Pose): Omit<Drive, 'talk'> {
     return { ...base, ...part(p, p.a === id ? 'a' : 'b', from, now, lead) };
   }
   const seat = live.seat[who], r = seat ? restOf(seat) : null;
-  if (live.game && live.busy[who] === 'play') return { ...base, ...spotInGame(who, walking), pose: poseInGame(who), w: 1 };
+  if (live.game && live.busy[who] === 'play') { const spot = spotInGame(who, walking); return { ...base, ...spot, air: spot.lift, pose: poseInGame(who), w: 1 }; }
   if (r && who === 'partner' && get().partner?.asleep) return { ...base, x: r.x, z: r.z, yaw: r.yaw, lift: r.lift, speed: 0, rest: r.rest, clip: null, pose: DREAMING, w: 1 };
   if (r) return { ...base, x: r.x, z: r.z, yaw: r.yaw, lift: r.lift, speed: doing(live.busy[who] || p?.action || '')?.hands === 'run' ? 2.3 : 0, rest: r.rest, clip: null, pose: handsFor(who), w: 1 };
-  return { ...base, x: walking.x, z: walking.z, yaw: walking.yaw, speed: walking.speed, pose: handsFor(who), w: 1 };
+  const up = walking.y - floorY(walking.x, walking.z), air = up > 0.03 && up < 1 ? up : 0; // off the floor, in a jump
+  return { ...base, x: walking.x, z: walking.z, yaw: walking.yaw, speed: walking.speed, lift: air, air, pose: handsFor(who), w: 1 };
 }
 /** Nobody's mouth moves during a kiss. */
 export const talkOf = (who: Who): number => (inMoment() && live.pair?.action.startsWith('kiss') ? 0 : live.talk[who]);
@@ -44,7 +45,7 @@ export function aim(yaw: number): { look: number; pitch: number } {
   if (busy === 'load') return { look: yaw, pitch: -0.7 };
   if (busy === 'play') return { look: yaw, pitch: live.game?.kind === 'penalties' ? -0.12 : 0.12 };
   const d = doing(busy || p?.action || '');
-  if (d && d.hands !== 'rest') return { look: yaw, pitch: { rub: -0.6, brush: -0.05, face: 0, keys: -0.78, paint: -0.15, pour: -0.5, fold: -0.5, iron: -0.6, bell: -0.3, read: -0.72, run: 0, curl: -0.1, squat: 0, bench: 0, legs: -0.3, push: -0.05, pull: 0.1, write: 0, stretch: 0.05, look: 0.3, snack: -0.55, stroke: -0.75, feed: -0.95, type: -0.1, bake: -0.55, shoes: -0.9, lift: -0.2, kettle: -0.15, cycle: -0.12, row: -0.1, box: -0.02, barre: 0, sip: -0.1, strum: -0.5 }[d.hands] };
+  if (d && d.hands !== 'rest') return { look: yaw, pitch: { rub: -0.6, brush: -0.05, face: 0, keys: -0.78, paint: -0.15, pour: -0.5, fold: -0.5, iron: -0.6, bell: -0.3, read: -0.72, run: 0, curl: -0.1, squat: 0, bench: 0, legs: -0.3, push: -0.05, pull: 0.1, write: 0, stretch: 0.05, look: 0.3, snack: -0.55, stroke: -0.75, feed: -0.95, type: -0.1, bake: -0.55, shoes: -0.9, lift: -0.2, kettle: -0.15, cycle: -0.12, row: -0.1, box: -0.02, barre: 0, sip: -0.1, strum: -0.5, juggle: -0.42 }[d.hands] };
   if (d && p?.action === 'watch') return { look: yaw, pitch: -0.04 };
   if (p?.action === 'give') return { look: yaw, pitch: -0.36 }; // the gift and the face above it
   const beside = p && head && PAIRS[p.action as PairId].where === 'sofa';
@@ -162,6 +163,7 @@ function doingHands(kind: Hands, who: Who, hands: (c: C, more?: Partial<RolePose
     }
     case 'barre': { const t = ((serverNow() / 1000) % 6.4) / 3.2, down2 = Math.max(0, Math.sin(Math.PI * t)), back = Math.max(0, -Math.sin(Math.PI * t)); return hands([L(0.24, 1.0, 0.46, { curl: 0.5 }), R(-0.24, 1.0, 0.46, { curl: 0.5 })], { crouch: 0.17 * down2, kick: -0.55 * back, spine: [5 * back, 0, 0], head: [-4 * back, 0, 0], smile: 0.35 }); }
     case 'sip': { const up = Math.max(0, wave(0.3, p)) ** 2; return hands([R(-0.1 + 0.07 * up, 1.1 + 0.34 * up, 0.3 - 0.12 * up, { fingers: [0.8, 0.1, 0.5], palm: [0.3, 0, -1], curl: 0.6 })]); }
+    case 'juggle': { const k = kickNow(who); return hands([L(0.44, 1.14 + 0.05 * k, 0.14, { fingers: [1, 0.1, 0.4], curl: 0.3 }), R(-0.44, 1.12 - 0.04 * k, 0.1, { fingers: [-1, 0.1, 0.4], curl: 0.3 })], { kick: 0.62 * k, spine: [6, 0, 0], neck: [8, 0, 0], head: [10, 0, 0], smile: 0.6 }); }
     case 'strum': return hands([L(0.36 + 0.04 * wave(0.19), 0.98 + 0.01 * wave(0.19), -0.08, { fingers: [-0.5, 0.75, 0.4], palm: [-0.2, 0.5, -1], curl: 0.6 }), R(-0.02, 0.86 + 0.035 * wave(1.6), -0.03, { fingers: [0.9, -0.3, 0.35], palm: [0.1, 0, -1], curl: 0.35 })], { spine: [6, 0, 0], neck: [8, 0, 0], head: [10 + 2 * wave(0.5), 6 * wave(0.12), 0], smile: 0.4 });
     default: return null;
   }

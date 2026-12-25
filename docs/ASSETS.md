@@ -65,4 +65,4 @@ The skeleton, walk, run and eating clips are used as they are. The body is round
 
 ## Made in code
 
-Terrazzo and lime-wash textures, walls, doors, windows, curtains, railings, lamps, all furniture, dishes, gifts, tools, gym machines, mirrors, stairs, blankets and the icon.
+Terrazzo and lime-wash textures, walls, doors, windows, curtains, railings, lamps, all furniture, dishes, gifts, tools, gym machines, mirrors, stairs, blankets, the television programmes, every sound and all music, and the icon.

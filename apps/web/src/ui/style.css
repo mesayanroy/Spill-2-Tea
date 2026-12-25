@@ -199,3 +199,30 @@ html, body { overscroll-behavior: none; }
 @media (max-width: 800px) { .glass .life { left: 64%; } }
 .glass .status { z-index: 1; } .glass .status button { min-height: 34px; padding: 0.2rem 0 0.2rem 2rem; opacity: 1; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: rgb(246 239 228 / 0.5); }
 .glass .sheet { z-index: 3; }
+
+/* Voice chat, map, the way there, and the remote control. */
+.talk { display: grid; justify-items: end; gap: 0.2rem; } .talk .call { background: var(--lamp); color: var(--ink); text-shadow: none; opacity: 1; padding: 0.35rem 0.8rem; font-weight: 600; } .talk .leave { font-size: 0.85rem; opacity: 0.75; }
+.corner { position: absolute; right: 1rem; bottom: 1rem; display: flex; gap: 0.5rem; } .corner button { position: static; background: var(--milk); color: var(--ink); border: 0; text-shadow: none; }
+.chat .tomap { margin-left: auto; margin-right: 0.9rem; }
+.sheet.whole { width: min(78rem, calc(100vw - 1.5rem)); max-height: calc(100vh - 1.5rem); }
+.plan { display: grid; grid-template-columns: minmax(0, 1fr) clamp(11rem, 21%, 15rem); gap: 1rem; margin-top: 0.7rem; align-items: start; }
+.plan svg { display: block; width: 100%; height: auto; max-height: calc(100vh - 8rem); cursor: crosshair; touch-action: manipulation; }
+.plan .room rect { fill: #fbf5ea; } .plan .room.open rect { fill: #e3ead9; } .plan .room.here rect { fill: #fbe3b6; } .plan .room.goal rect { fill: #f4cdd1; } .plan .room:hover rect { fill: #f3e3c6; } .plan .room.goal:hover rect { fill: #f4cdd1; }
+.plan .room, .plan svg { outline: none; } .plan .room:focus-visible rect { stroke: var(--lamp); stroke-width: 0.35; }
+.plan .things rect { fill: #1b2333; opacity: 0.1; } .plan .things, .plan .walls, .plan .names, .plan .pin, .plan .me, .plan .them { pointer-events: none; }
+.plan .walls line { stroke: var(--ink); } .plan .names text { fill: var(--ink); text-anchor: middle; dominant-baseline: central; font-weight: 600; paint-order: stroke; stroke: rgb(251 245 234 / 0.75); stroke-width: 0.16; }
+.plan .me path { fill: var(--ink); stroke: #fff; stroke-width: 0.16; } .plan .them circle { fill: var(--hibiscus); stroke: #fff; stroke-width: 0.16; } .plan .pin path { fill: var(--hibiscus); stroke: #fff; stroke-width: 0.12; } .plan .pin circle { fill: #fff; }
+.plan .beside { display: grid; gap: 0.6rem; } .plan .choices { display: grid; gap: 0.45rem; } .plan .choices button { padding: 0.5em 0.8em; text-align: left; } .plan .beside > svg { max-height: 11rem; } .plan .below { margin: -0.3rem 0 0; font-size: 0.85rem; text-align: center; }
+.legend span { font-weight: 600; } .legend span::before { content: ''; display: inline-block; width: 0.7rem; height: 0.7rem; margin-right: 0.45rem; border-radius: 50%; background: var(--ink); } .legend .them::before { background: var(--hibiscus); }
+@media (max-height: 640px) { .help { grid-template-columns: repeat(2, auto auto); font-size: 0.85rem; } }
+.way { position: absolute; left: 50%; top: 5.4rem; transform: translateX(-50%); display: flex; align-items: center; gap: 0.8rem; background: rgb(27 35 51 / 0.78); padding: 0.45rem 0.5rem 0.45rem 0.9rem; border-radius: 8px; text-shadow: none; } .way p { margin: 0; line-height: 1.25; font-variant-numeric: tabular-nums; } .way path { fill: var(--lamp); }
+.hud:has(.way) .roomname { top: max(14%, 9.6rem); } .glass:has(.way) .roomname { top: 8.4rem; }
+.plan .aim { display: flex; align-items: center; justify-content: space-between; gap: 0.4rem; } .plan .aim p { margin: 0; line-height: 1.3; } .plan .aim button { flex: none; width: 44px; height: 44px; padding: 0; display: grid; place-items: center; } .plan .cross { width: 13px; height: 13px; cursor: inherit; }
+.way button { border: 0; padding: 0.7rem; line-height: 0; }
+.stations { list-style: none; margin: 0.5rem 0; padding: 0; display: grid; gap: 0.3rem; } .stations button { width: 100%; display: flex; align-items: center; gap: 0.8rem; text-align: left; border: 2px solid transparent; background: #fffaf1; padding: 0.5rem 0.8rem; min-height: 44px; } .stations button[aria-pressed='true'] { border-color: var(--ink); background: #fff; }
+@media (max-height: 560px) { .sheet.side .tuner { grid-template-columns: 1fr; } .tuner .choices { flex-wrap: nowrap; gap: 0.4rem; margin: 0; } .tuner .choices button { flex: auto; } .tuner .quiet { display: none; } }
+.stations b { width: 1.1rem; text-align: center; opacity: 0.7; } .stations small { display: block; opacity: 0.75; }
+.keys .legs { min-width: 74px; min-height: 74px; border-radius: 50%; padding: 0.3rem; }
+.glass .way { top: 4.2rem; } .glass .way button { min-width: 44px; min-height: 44px; display: grid; place-items: center; }
+@media (max-width: 800px) { .glass .way { left: 64%; } }
+@media (max-height: 460px) { .glass .sheet.whole { padding: 0.45rem 0.8rem 0.6rem; } .glass .sheet.whole header { margin-bottom: -0.3rem; } .plan { gap: 0.7rem; margin-top: 0.2rem; } .plan svg { max-height: calc(var(--seen, 100vh) - 4.6rem); } .plan .beside { gap: 0.3rem; font-size: 0.88rem; } .plan .beside > svg { max-height: 4.6rem; } .plan .below { display: none; } .plan .choices { gap: 0.35rem; } .plan .choices button { min-height: 40px; padding: 0.2em 0.7em; } .sheet .legend { margin: 0.1rem 0; } }

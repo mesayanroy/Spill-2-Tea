@@ -1,19 +1,29 @@
 import type { Asked, ChatLine, Doorstep, JobId, LifeView, Look, NoteRead, PetCard, TaskView, Unwrapped, WorkResult } from '@s2t/shared';
-import { LOOK_START } from '@s2t/shared';
+import { LOOK_START, type Meet, type SetId } from '@s2t/shared';
 import { create } from 'zustand';
 import { autoQuality, chosenQuality, type Quality } from './quality';
 
 export type Phase = 'checking' | 'sign_in' | 'link_sent' | 'start' | 'asking' | 'entering' | 'home' | 'replaced' | 'lost';
 export type Partner = { name: string; avatar: string; online: boolean; asleep: boolean };
 
-export type Panel = 'shop' | 'wrap' | 'bag' | 'work' | 'result' | 'unwrapped' | 'rate' | 'menu' | 'adopt' | 'pet' | 'note' | 'note_read' | 'fetch' | 'recipes' | 'closet' | null;
+export type Panel = 'shop' | 'wrap' | 'bag' | 'work' | 'result' | 'unwrapped' | 'rate' | 'menu' | 'adopt' | 'pet' | 'note' | 'note_read' | 'fetch' | 'recipes' | 'closet' | 'map' | 'remote' | null;
+export type Goal = { x: number; z: number; name: string; /** Follows the partner about. */ partner?: boolean };
 type State = {
   phase: Phase; error: string | null; reconnecting: boolean;
   memberId: string | null; name: string; avatar: string;
   /** How each of the two looks, and what is being tried on in front of the wardrobe. */
   looks: { me: Look; partner: Look }; draft: { avatar: string; look: Look; near: boolean } | null;
   partner: Partner | null; chat: ChatLine[]; chatOpen: boolean; unread: number;
-  voice: 'off' | 'connecting' | 'on' | 'muted' | 'denied' | 'unavailable';
+  /** My side of the voice chat, whether the partner has joined, and whether the two are through to each other. */
+  voice: 'off' | 'asking' | 'on' | 'muted' | 'denied'; theirVoice: boolean; line: 'none' | 'connecting' | 'open' | 'failed';
+  /** How loud the house is for me, 0 to 1. */
+  volume: number;
+  /** What is on, and what the remote control in my hand is for. */
+  sets: Record<SetId, { on: boolean; station: string }>; remote: SetId;
+  /** Where I asked to be shown the way to. */
+  goal: Goal | null;
+  /** The partner asks me to come somewhere. */
+  meet: Meet | null;
   /** Everybody's part of the world, and that of the house. */
   zones: { me: string; partner: string; house: string }; rainy: boolean; raining: boolean;
   quality: Quality; /** Fingers on glass instead of keys and a mouse. */ touch: boolean; locked: boolean; help: boolean; ready: boolean;
@@ -30,7 +40,8 @@ type State = {
 
 export const useStore = create<State>(() => ({
   phase: 'checking', error: null, reconnecting: false, memberId: null, name: '', avatar: '',
-  looks: { me: LOOK_START, partner: LOOK_START }, draft: null, partner: null, chat: [], chatOpen: false, unread: 0, voice: 'off', zones: { me: 'UTC', partner: 'UTC', house: 'UTC' }, rainy: true, raining: false, quality: chosenQuality() ?? autoQuality() ?? 'medium', touch: false, locked: false, help: true, ready: false,
+  looks: { me: LOOK_START, partner: LOOK_START }, draft: null, partner: null, chat: [], chatOpen: false, unread: 0, voice: 'off', theirVoice: false, line: 'none', volume: Number(localStorage.getItem('s2t.volume') ?? 0.7) || 0, remote: 'tv', goal: null, meet: null,
+  sets: { tv: { on: false, station: '' }, speaker_1: { on: false, station: '' }, gramophone: { on: false, station: '' } }, zones: { me: 'UTC', partner: 'UTC', house: 'UTC' }, rainy: true, raining: false, quality: chosenQuality() ?? autoQuality() ?? 'medium', touch: false, locked: false, help: true, ready: false,
   pet: null, commanding: false, writing: '', reading: null, life: null, door: { code: null, asking: null }, panel: null, note: null, asked: null, waiting: null, moment: null, seated: false, busy: '', cooking: null, work: null, result: null, unwrapped: null, rate: null,
 }));
 export const set = useStore.setState;

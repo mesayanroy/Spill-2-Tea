@@ -17,7 +17,7 @@ export const normaliseCode = (s: string): string => s.toUpperCase().replace(/[^A
 export const isCode = (s: string): boolean =>
   s.length === CODE_LENGTH && [...s].every((c) => CODE_ALPHABET.includes(c));
 
-export const MOTIONS = ['idle', 'walk', 'hurry', 'turn_l', 'turn_r'] as const;
+export const MOTIONS = ['idle', 'walk', 'hurry', 'run', 'turn_l', 'turn_r'] as const;
 export type Motion = (typeof MOTIONS)[number];
 
 const coord = z.number().finite().min(-20).max(70);
@@ -35,6 +35,12 @@ export const MoveMsg = z.object({
 /** The server put someone somewhere. */
 export type Placed = { x: number; z: number; n: number };
 export type MoveMsg = z.infer<typeof MoveMsg>;
+
+/** How the two browsers find each other for a voice chat. The server hands it to the partner unread and keeps nothing. */
+export const SignalMsg = z.object({ kind: z.enum(['offer', 'answer', 'ice', 'relay']), data: z.string().max(20_000) });
+export type SignalMsg = z.infer<typeof SignalMsg>;
+/** The most bytes of speech in one message, when it has to go by way of the server. */
+export const SPEECH_MAX = 2400;
 
 export const ChatMsg = z.object({ text: z.string().trim().min(1).max(500) });
 export type ChatMsg = z.infer<typeof ChatMsg>;
@@ -54,6 +60,8 @@ export type PlayerView = {
   outfit: string;
   /** Their own part of the world, like "Asia/Kolkata", for the clock on the wall. */
   tz: string;
+  /** Has joined the voice chat. It connects once both have. */
+  voice: boolean;
 };
 /** A gift or a dish somewhere in the house. `place` is an object id, or empty while someone carries it. */
 export type ThingKind = 'gift' | 'dish' | 'note' | 'item';
@@ -72,6 +80,12 @@ export const Wish = {
   use: z.object({ object: id, verb: id }),
   /** Flips a lamp, the television, the washing machine. */
   power: z.object({ object: id, on: z.boolean() }),
+  /** The remote control: another station on the television, the speakers or the gramophone. */
+  tune: z.object({ set: z.enum(['tv', 'speaker_1', 'gramophone']), station: id }),
+  /** Asks the other to come to a place on the map. */
+  meet: z.object({ x: coord, z: coord }),
+  /** Joins or leaves the voice chat. */
+  voice: z.object({ on: z.boolean() }),
   /** A line for the pet, like "go kitchen then sit". */
   pet_say: z.object({ text: z.string().trim().min(1).max(120) }),
   pet_stroke: z.object({}),
@@ -114,6 +128,7 @@ export const MOODS = { rough: 25, fine: 60, good: 85 } as const;
 /** What the pet answered to `text`. */
 export type PetSays = { text: string; say: string; by: string; ok: boolean };
 export type PetNews = PetCard | null;
+export type Meet = { x: number; z: number; from: string };
 export type Doorstep = { code: string | null; asking: { id: string; name: string; avatar: string } | null };
 export type Asked = { id: string; action: string; text: string; until: number };
 export type WorkResult = { pay: number; quality: number; notes: { title: string; score: number; why: string }[] };
@@ -123,3 +138,7 @@ export type Unwrapped = { gift: string; from: string; item: string; card: string
 export const WALK_SPEED = 1.35;
 /** There is no run clip in the avatar set, and a walk played faster than this looks silly. */
 export const HURRY_SPEED = 2.1;
+/** A run has a pose of its own, see `Body`. */
+export const SPRINT_SPEED = 3.4;
+/** How high a jump goes, in metres, and how long it takes, in seconds. */
+export const JUMP = { height: 0.42, seconds: 0.6 } as const;

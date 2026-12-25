@@ -3,6 +3,7 @@ import { schema, t, type SchemaType } from '@colyseus/schema';
 import {
   ASK_RANGE, ASK_SECONDS, CODE_REPLACED, ChatMsg, EXIT_SEC, HURRY_SPEED, LOW_MOOD, MOODS, MoveMsg, OBJECTS, PAIRS, POSES, REACH, RECIPES, STOVE, DRIVE, HANG, itemById, misplaced, spotPrint, RECONNECT_SECONDS, NAP_SECONDS, VERBS, Wish,
   COATS, DOINGS, GAMES, rainsAt, SCORES, WIND_UP, flightOf, isGame, standOf, type GameId, type GameView, type ShootMsg, MAX_RULES, doing, freeNear, isPair, parse, mealQuality, moveAllowed, objectById, reach, roleSpot, roomAt, spotOf, standingPlace, toHouse,
+  type Meet, SETS, SET_IDS, SPEECH_MAX, SignalMsg, heightAllowed, setOf, stationOf, type SetId,
   type Asked, type ChatLine, type DoingId, type Doorstep, type FloorSpot, type HouseObject, type NoteRead, type PairId, type ThingKind, type PairView, type Placed, type Event as PetEvent, type PetCard, type PetNeeds, type PetSays, type VerbId, type WishName, type WishOf,
 } from '@s2t/shared';
 import { randomUUID } from 'node:crypto';
@@ -21,6 +22,8 @@ export const Player = schema({
   /** Not here, but in bed, so that a house is never empty. */
   asleep: t.boolean().default(false),
   seat: t.string().default(''), carry: t.string().default(''), busy: t.string().default(''), outfit: t.string().default(''), tz: t.string().default('UTC'),
+  /** Has joined the voice chat. */
+  voice: t.boolean().default(false),
 }, 'Player');
 export type Player = SchemaType<typeof Player>;
 export const Thing = schema({ kind: t.string().default('gift'), what: t.string().default(''), place: t.string().default(''), by: t.string().default(''), to: t.string().default(''), dirty: t.boolean().default(false),
@@ -47,7 +50,7 @@ export const Game = schema({
   shotAt: t.number().default(0), aim: t.number().default(0), high: t.number().default(0), power: t.number().default(0),
   guard: t.string().default(''), guardAt: t.number().default(0), result: t.string().default(''), over: t.number().default(0),
 }, 'Game');
-export const HomeState = schema({ players: t.map(Player), things: t.map(Thing), pair: Pair, cook: Cook, game: Game, pet: PetState, on: t.map('boolean'), now: t.number().default(0),
+export const HomeState = schema({ players: t.map(Player), things: t.map(Thing), pair: Pair, cook: Cook, game: Game, pet: PetState, on: t.map('boolean'), /** Station of the television, the speakers and the gramophone. */ tuned: t.map('string'), now: t.number().default(0),
   /** The house clock runs in the part of the world where the home was made. `rain` is now, `rainy` is whether it may rain at all. */
   tz: t.string().default('UTC'), rain: t.boolean().default(false), rainy: t.boolean().default(true) }, 'HomeState');
 export type HomeState = SchemaType<typeof HomeState>;
@@ -95,6 +98,8 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
     this.onMessage('move', (client, raw) => { this.move(client, raw); });
     this.onMessage('clock', (client, at: unknown) => { client.send('clock', { at, server: Date.now() }); });
     this.onMessage('stop', (client) => { this.stop(client.auth!.memberId); });
+    this.onMessage('signal', (client, raw) => { this.signal(client, raw); });
+    this.onMessageBytes('speech', (client, sound: Uint8Array) => { this.speech(client, sound); });
     this.onMessage('chat', (client, raw) => void this.say(client, raw));
     this.onMessage('chat_delete', (client, line: unknown) => void this.unsay(client, line));
     this.onMessage('hello', (client) => { client.send('chat_history', this.chat); client.send('pet', this.pet); void this.tell(client); void this.door(); });
@@ -105,6 +110,8 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
     this.state.tz = tz; this.state.rainy = rain; this.lookUp();
     const kept = await HomeRoom.life.switches(this.homeId);
     for (const o of OBJECTS) if (o.power) this.state.on.set(o.id, kept.get(o.id) ?? o.power.start);
+    const tuned = await HomeRoom.life.stations(this.homeId);
+    for (const id of SET_IDS) this.state.tuned.set(id, stationOf(id, tuned.get(id)).id);
     const pet = await HomeRoom.life.pet(this.homeId);
     if (pet) this.bringPet(pet);
     this.clock.setInterval(() => { this.petTick(); }, 100);
@@ -131,7 +138,10 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
     return {
       use: (me, p, m) => this.use(me, p, m.object, m.verb),
       weather: async (_me, _p, m) => { await HomeRoom.accounts.setRain(this.homeId, m.rain); this.state.rainy = m.rain; this.lookUp(); },
-      power: (_me, p, m) => { const o = objectById(m.object); if (o?.power && (reach(o, p.x, p.z) <= REACH + 0.4 && roomAt(p.x, p.z) === o.room)) return this.flip(o.id, m.on); },
+      power: (_me, p, m) => { const o = objectById(m.object); if (o?.power && roomAt(p.x, p.z) === o.room && (setOf(o.id) || reach(o, p.x, p.z) <= REACH + 0.4)) return this.flip(o.id, m.on); }, // the remote reaches through the room
+      tune: (_me, p, m) => this.tune(p, m.set, m.station),
+      meet: (me, p, m) => { if (roomAt(m.x, m.z)) this.toPartner(me, 'meet', { x: m.x, z: m.z, from: p.name } satisfies Meet); },
+      voice: (_me, p, m) => { p.voice = m.on; },
       pet_say: (me, _p, m) => this.petHears(me, m.text),
       pet_stroke: (me, p) => {
         if (!this.brain || this.inPair(me) || p.busy || p.seat || p.carry || Math.hypot(this.brain.x - p.x, this.brain.z - p.z) > REACH) return;
@@ -264,11 +274,24 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
     if (p) { p.avatar = avatar; p.outfit = JSON.stringify(look); }
   }
 
+  /** Another station, and on it goes if it was off. */
+  private async tune(p: Player, set: SetId, station: string) {
+    if (!SETS[set].stations.some((s) => s.id === station) || roomAt(p.x, p.z) !== objectById(set)!.room) return;
+    const was = this.state.tuned.get(set);
+    this.state.tuned.set(set, station);
+    if (!SETS[set].with.some((id) => this.state.on.get(id))) await this.flip(set, true);
+    if (was !== station) await HomeRoom.life.tune(this.homeId, set, station);
+  }
   private async flip(id: string, on: boolean) {
     if (this.state.on.get(id) === on) return;
+    const set = on && setOf(id); // one thing at a time plays in a room
+    if (set) for (const other of SET_IDS) if (other !== set && objectById(other)!.room === objectById(set)!.room) for (const x of SETS[other].with) if (this.state.on.get(x)) await this.flip(x, false);
     this.state.on.set(id, on);
     await HomeRoom.life.flip(this.homeId, id, on);
   }
+
+  /** Whoever sits down to watch finds something on: the big screen if it is down, or else the television. */
+  private async watch() { if (!this.state.on.get('film_screen')) await this.flip('tv', true); }
 
   private async use(me: string, p: Player, oid: string, verb: string) {
     const o = objectById(oid), v = VERBS[verb as VerbId], d = o?.doings?.includes(verb as DoingId) ? doing(verb) : undefined;
@@ -276,7 +299,8 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
       if (this.inPair(me) || p.busy || reach(o, p.x, p.z) > REACH + 0.4 || roomAt(p.x, p.z) !== o.room) return;
       if (p.carry) throw new Refused('hands_full');
       if (d.pet) { if (!this.pet) throw new Refused('no_pet'); this.brain?.visit(o.id); }
-      if (verb === 'watch') await this.flip('tv', true);
+      if (verb === 'watch') await this.watch();
+      if (verb === 'juggle' && this.state.game.kind === 'penalties') throw new Refused('taken');
       if (verb === 'bake') {
         if (this.state.cook.recipe || this.taken('stove/bake')) throw new Refused('taken');
         this.alone(p, o.id, verb, d.seconds, async () => { const cake = await HomeRoom.life.cooked(this.homeId, 'lemon_cake', [me], 1.1, randomUUID()); this.putThing(cake, { kind: 'dish', what: 'lemon_cake', place: '', by: me, to: '', dirty: false }); if (p.carry) await this.lay(cake, 'counter_mid'); else p.carry = cake; });
@@ -355,7 +379,7 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
   }
   /** A thing done alone for a few seconds. X stops it, and then nothing has happened. */
   private alone(p: Player, station: string | null, busy: string, seconds: number, done: () => Promise<void>) {
-    const stays = !!station && p.seat.startsWith(`${station}/`); // already sitting there, so stay sitting
+    const stays = !!station && (p.seat.startsWith(`${station}/`) || busy === 'watch'); // already sitting there, or on a sofa with something on, so stay sitting
     if (station) {
       const spot = p.seat.startsWith(`${station}/`) ? p.seat : objectById(station)!.anchors.map((a) => `${station}/${a.id}`).sort((a, b) => Number(b.endsWith(`/${busy}`)) - Number(a.endsWith(`/${busy}`))).find((s) => !this.taken(s));
       if (!spot) throw new Refused('taken');
@@ -480,7 +504,7 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
     else if (def.where === 'spots') {
       const [first, second] = o!.anchors;
       this.takeSeat(p, `${o!.id}/${first!.id}`); this.takeSeat(q, `${o!.id}/${second!.id}`);
-      if (action === 'watch') void this.flip('tv', true).catch(() => {});
+      if (action === 'watch') void this.watch().catch(() => {});
       if (doing(action)?.pet) this.brain?.visit(o!.id);
     }
     else {
@@ -494,7 +518,7 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
     const id = s.id;
     const at = (ms: number, f: () => void) => this.pairTimers.push(this.clock.setTimeout(() => { if (s.id === id && !s.stopAt) f(); }, startAt - now + ms));
     at(def.minSec * 1000, () => void this.count(action, id, a, b, object, gift));
-    if (def.maxSec) at(def.maxSec * 1000, () => { this.stop(a); });
+    if (def.maxSec) at(def.maxSec * 1000, () => { this.stop(a, true); });
   }
   /** The moment has lasted long enough to mean something. Happens at most once per moment. */
   private async count(action: PairId, id: string, a: string, b: string, object: string, gift: string) {
@@ -515,7 +539,7 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
     } catch (e) { console.error(`${action} could not be counted:`, (e as Error).message); }
   }
   /** Either person, at any time, for both. Also ends whatever they were doing alone. */
-  private stop(me: string) {
+  private stop(me: string, over = false) {
     const s = this.state.pair, p = this.state.players.get(me);
     if (this.question?.from === me) this.closeQuestion('left');
     if (this.state.game.kind && [this.state.game.a, this.state.game.b].includes(me)) this.endGame();
@@ -532,7 +556,7 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
       for (const [who, r] of [[a, pose?.a], [b, pose?.b]] as const) {
         const q = this.state.players.get(who);
         if (!q) continue;
-        if (q.seat) { if (action !== 'eat') this.leaveSeat(who, q); continue; } // people stay at the table after a meal
+        if (q.seat) { if (action !== 'eat' && !(over && action === 'watch')) this.leaveSeat(who, q); continue; } // people stay at the table after a meal, and on the sofa after a film
         if (action === 'hold_hands' || !r) continue;
         const at = roleSpot(anchor, r), free = freeNear(onObject ? { x: at.x + Math.sin(anchor.yaw) * 1.1, z: at.z + Math.cos(anchor.yaw) * 1.1 } : at);
         q.yaw = at.yaw;
@@ -547,7 +571,7 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
   private guardedAt = 0;
   private startGame(kind: GameId, a: string, b: string) {
     const g = this.state.game, both = [a, b].filter(Boolean).map((id) => this.state.players.get(id));
-    if (g.kind) throw new Refused('taken');
+    if (g.kind || (kind === 'penalties' && (this.state.pair.action === 'juggle' || [...this.state.players.values()].some((q) => q.busy === 'juggle')))) throw new Refused('taken');
     if (both.some((q) => !q || q.busy || q.carry)) { this.clientOf(a)?.send('sorry', 'hands_full'); return; }
     Object.assign(g, { kind, a, b, turn: a, na: 0, nb: 0, sa: 0, sb: 0, shotAt: 0, aim: 0, high: 0, power: 0, guard: '', guardAt: 0, result: '', over: 0 } satisfies GameView);
     this.lineUp();
@@ -727,7 +751,21 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
     }
     if (!moveAllowed(p, m, (now - (this.lastMove.get(client.sessionId) ?? now)) / 1000)) { this.putAt(id, p, p); return; }
     this.lastMove.set(client.sessionId, now);
-    p.x = m.x; p.y = m.y; p.z = m.z; p.yaw = m.yaw; p.speed = m.speed; p.motion = m.motion;
+    p.x = m.x; p.y = heightAllowed(m, m.y); p.z = m.z; p.yaw = m.yaw; p.speed = m.speed; p.motion = m.motion;
+  }
+  // Voice chat. Nothing of it is kept, looked at or written down: it goes from one of the two to the other, and only while both have joined.
+  private talking = (): boolean => this.state.players.size === 2 && [...this.state.players.values()].every((p) => p.voice);
+  private spoken = new Map<string, { until: number; bytes: number; signals: number }>();
+  private allowance(id: string) { const now = Date.now(), was = this.spoken.get(id), a = was && was.until > now ? was : { until: now + 5000, bytes: 0, signals: 0 }; this.spoken.set(id, a); return a; }
+  private signal(client: HomeClient, raw: unknown) {
+    const id = client.auth!.memberId, msg = SignalMsg.safeParse(raw), a = this.allowance(id);
+    if (msg.success && this.talking() && ++a.signals <= 80) this.toPartner(id, 'signal', msg.data);
+  }
+  private speech(client: HomeClient, sound: Uint8Array) {
+    const id = client.auth!.memberId, a = this.allowance(id);
+    if (!(sound instanceof Uint8Array) || !sound.length || sound.length > SPEECH_MAX || !this.talking()) return;
+    if ((a.bytes += sound.length) > 60_000) return; // twelve kilobytes a second is plenty for speech
+    for (const c of this.clients) if (c.auth?.memberId !== id) c.sendBytes('speech', sound);
   }
   private async say(client: HomeClient, raw: unknown) {
     const msg = ChatMsg.safeParse(raw), id = client.auth!.memberId, now = Date.now();
@@ -816,7 +854,7 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
     for (const other of this.state.players.keys()) if (other !== id) { this.partnerId.set(id, other); this.partnerId.set(other, id); }
     if (!p.online || this.clients.length === 1 || !this.greeted.has(id)) { this.greeted.add(id); this.brain?.sees(id); this.petNotices('partner enters', id); }
     this.placed.delete(id); // a new page counts from nought
-    p.name = auth.name; p.online = true; p.tz = await HomeRoom.accounts.zone(id);
+    p.name = auth.name; p.online = true; p.voice = false; p.tz = await HomeRoom.accounts.zone(id);
     await this.dress(id);
     this.lastMove.set(client.sessionId, Date.now());
   }
@@ -827,7 +865,7 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
     const seat = ['main_bed/right', 'main_bed/left', 'guest_bed/left'].find((s) => !this.taken(s)), s = seat && spotOf(seat);
     if (!s) return;
     const p = this.state.players.get(id) ?? new Player();
-    Object.assign(p, { name, tz, online: false, asleep: true, seat, busy: '', carry: '', x: s.at[0], z: s.at[2], y: 0, yaw: s.yaw, look: s.yaw, pitch: 0, speed: 0, motion: 'idle' });
+    Object.assign(p, { name, tz, voice: false, online: false, asleep: true, seat, busy: '', carry: '', x: s.at[0], z: s.at[2], y: 0, yaw: s.yaw, look: s.yaw, pitch: 0, speed: 0, motion: 'idle' });
     if (!this.state.players.has(id)) this.state.players.set(id, p);
     await this.dress(id);
   }

@@ -17,6 +17,9 @@ import { sharpness } from './quality';
 import { AutoQuality } from './scene/AutoQuality';
 import { Effects } from './scene/Effects';
 import { Warmup } from './scene/Warmup';
+import { Arrows } from './scene/Arrows';
+import { Sounds } from './sound/Sounds';
+import { watchSound } from './sound/out';
 import { useStore } from './store';
 import { Hud } from './ui/Hud';
 import { Notice, SignIn, Start } from './ui/Start';
@@ -26,7 +29,7 @@ const lite = new URLSearchParams(location.search).get('debug') === 'lite';
 
 export function App() {
   const phase = useStore((s) => s.phase), quality = useStore((s) => s.quality);
-  useEffect(() => { void arrive(); return watchTouch(); }, []);
+  useEffect(() => { void arrive(); const quiet = watchSound(), still = watchTouch(); return () => { quiet(); still(); }; }, []);
   return (
     <>
       {phase === 'home' && (
@@ -46,6 +49,8 @@ export function App() {
               <Moving />
               <GymMoves />
               <Games />
+              <Arrows />
+              <Sounds />
               <House />
               <Sky />
               <Warmup effects={!lite} />

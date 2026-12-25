@@ -1,4 +1,4 @@
-import { GAMES, isGame, ASK_RANGE, DOINGS, LOW_MOOD, OBJECTS, PAIRS, REACH, VERBS, doing, footprint, itemById, reach, recipeById, roomAt, spotPrint, type PairId } from '@s2t/shared';
+import { GAMES, isGame, ASK_RANGE, DOINGS, LOW_MOOD, OBJECTS, PAIRS, REACH, VERBS, doing, footprint, itemById, reach, recipeById, setOf, roomAt, spotPrint, type PairId } from '@s2t/shared';
 import { get, set, tell, type Panel, unlock } from '../store';
 import { aiming, placed } from '../house/Things';
 import { ask, askLabel, wish } from '../net/session';
@@ -49,7 +49,7 @@ export function look(): Focus | null {
     if (far < Infinity) found.push({ far: far - 0.2, focus: { key: 'pet', name: s.pet.name, choices: [{ label: 'Stroke', run: () => wish('pet_stroke', {}) }, order('Sit', 'sit'), order('Follow me', 'follow'), order('Stay here', 'stay'), ...(s.pet.needs.trust >= 25 ? [order('Fetch the ball', 'fetch ball')] : []), { label: 'Trick book', run: () => { unlock(); set({ panel: 'pet' }); } }] } });
   }
   for (const o of OBJECTS) {
-    if (o.room !== live.room || !(o.verbs.length || o.doings || o.power || o.id === 'pet_house') || reach(o, me.x, me.z) > REACH || (live.seat.me.startsWith(`${o.id}/`) && !o.doings)) continue;
+    if (o.room !== live.room || !(o.verbs.length || o.doings || o.power || setOf(o.id) || o.id === 'pet_house') || reach(o, me.x, me.z) > REACH || (live.seat.me.startsWith(`${o.id}/`) && !o.doings)) continue;
     const f = footprint(o), up = o.at[1], hits = hit(f.x0 - 0.05, up, f.z0 - 0.05, f.x1 + 0.05, up + f.height + 0.05, f.z1 + 0.05, d), far = hits - (up > 0 ? 0.6 : 0); // what stands on a table comes before the table
     if (hits === Infinity) continue;
     const use = (verb: string, label = VERBS[verb as keyof typeof VERBS].label): Choice => ({ label, run: () => wish('use', { object: o.id, verb }) }), two = (id: PairId): Choice => ({ label: askLabel(id), run: () => ask(id, o.id) });
@@ -82,7 +82,10 @@ export function look(): Focus | null {
     }
     if (o.room === 'pet_room' && !s.pet && s.partner && ['pet_house', 'pet_bowls', 'toy_basket'].includes(o.id)) choices.push({ label: 'Bring a pet home', run: () => { unlock(); set({ panel: 'adopt' }); } });
     if (o.id === 'pet_house' && s.pet) choices.push({ label: 'Trick book', run: () => { unlock(); set({ panel: 'pet' }); } });
-    if (o.power) { const on = !!live.on.get(o.id); choices.push({ label: on ? o.power.off : o.power.on, run: () => wish('power', { object: o.id, on: !on }) }); }
+    const near = setOf(o.id), main = near && !o.power ? OBJECTS.find((x) => x.id === near) : o; // the second speaker and the remote stand for the whole set
+    if (near && o.id === 'remote') choices.push({ label: 'Use the remote', run: panel('remote', { remote: near }) });
+    if (main?.power) { const o = main, power = main.power; const on = !!live.on.get(o.id); choices.push({ label: on ? power.off : power.on, run: () => wish('power', { object: o.id, on: !on }) }); }
+    if (near && o.id !== 'remote') choices.push({ label: near === 'tv' ? 'Use the remote' : 'Choose the music', run: panel('remote', { remote: near }) });
     if (choices.length) found.push({ far, focus: { key: o.id, name: o.name, choices } });
   }
   const best = found.sort((a, b) => a.far - b.far)[0]?.focus ?? null;

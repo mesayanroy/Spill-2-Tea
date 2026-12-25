@@ -84,7 +84,7 @@ export function createApp(cfg: Config) {
 
   return defineServer({
     rooms: { [ROOM_NAME]: defineRoom(HomeRoom) },
-    transport: new WebSocketTransport({ pingInterval: 5000, pingMaxRetries: 3 }),
+    transport: new WebSocketTransport({ pingInterval: 5000, pingMaxRetries: 3, maxPayload: 32 * 1024 }),
     greet: false,
     express: (app) => {
       if (cfg.trustProxy) app.set('trust proxy', 1);

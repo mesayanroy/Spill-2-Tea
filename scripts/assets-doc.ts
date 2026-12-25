@@ -28,5 +28,5 @@ await writeFile('docs/ASSETS.md', [
   row('Font', 'Author', 'Licence', 'URL'), row('---', '---', '---', '---'),
   row('Young Serif', 'The Young Serif Project Authors', 'SIL OFL 1.1', 'https://fontsource.org/fonts/young-serif'),
   row('Figtree', 'The Figtree Project Authors', 'SIL OFL 1.1', 'https://fontsource.org/fonts/figtree'), '',
-  '## Made in code', '', 'Terrazzo and lime-wash textures, walls, doors, windows, curtains, railings, lamps, all furniture, dishes, gifts, tools, gym machines, mirrors, stairs, blankets and the icon.', '',
+  '## Made in code', '', 'Terrazzo and lime-wash textures, walls, doors, windows, curtains, railings, lamps, all furniture, dishes, gifts, tools, gym machines, mirrors, stairs, blankets, the television programmes, every sound and all music, and the icon.', '',
 ].join('\n'));

@@ -14,4 +14,5 @@ assets-inbox/**
 apps/server/data/
 # Links to the hosting projects of this machine
 .vercel/
-.railway/
+# Local duplicate copy of docs/SPEC.md
+spill2tea context/

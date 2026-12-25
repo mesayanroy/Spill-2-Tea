@@ -3,33 +3,11 @@ import { useFrame } from '@react-three/fiber';
 import { useMemo } from 'react';
 import * as THREE from 'three';
 import { live, serverNow } from '../world';
+import { Film } from './film';
 import { fabric, lampGlass, lit } from './materials';
 import { bathFoam, Steam } from './water';
 
 const full: Partial<Record<HouseObject['model']['kind'], number>> = { lamp: 1.1, nightstand: 1, tv: 1.15, washer: 1.6, mandir: 6 };
-
-/** What the television shows: the sea at sunset. Drawn a few times a second, on a small canvas. */
-class Film {
-  readonly texture: THREE.CanvasTexture;
-  private g: CanvasRenderingContext2D;
-  private last = 0;
-  constructor() {
-    const c = document.createElement('canvas'); c.width = 256; c.height = 144;
-    this.g = c.getContext('2d')!; this.texture = new THREE.CanvasTexture(c); this.texture.colorSpace = THREE.SRGBColorSpace; this.draw(0);
-  }
-  tick(now: number) { if (now - this.last > 110) { this.last = now; this.draw(now / 1000); } }
-  private draw(t: number) {
-    const g = this.g, sky = g.createLinearGradient(0, 0, 0, 88), sun = 74 + 6 * Math.sin(t / 40);
-    sky.addColorStop(0, '#3b3a6b'); sky.addColorStop(0.55, '#d0694a'); sky.addColorStop(1, '#f7c46c');
-    g.fillStyle = sky; g.fillRect(0, 0, 256, 88);
-    g.fillStyle = '#fff0c2'; g.beginPath(); g.arc(150, sun, 17, 0, 7); g.fill();
-    for (let i = 0; i < 4; i++) { const x = ((t * (3 + i) + i * 80) % 330) - 40; g.fillStyle = 'rgba(255,214,170,.35)'; g.beginPath(); g.ellipse(x, 22 + i * 12, 30, 3.5, 0, 0, 7); g.fill(); }
-    g.fillStyle = '#2d2f58'; g.fillRect(0, 88, 256, 56);
-    for (let i = 0; i < 90; i++) { const y = 89 + ((i * 37) % 55), near = 1 - Math.abs(((i * 53) % 90) / 45 - 1), x = 150 + Math.sin(i * 12.9 + t * (0.7 + (i % 5) * 0.15)) * (20 + (y - 88) * 1.4); g.fillStyle = `rgba(255,${170 + ((i * 7) % 60)},110,${0.2 + 0.5 * near})`; g.fillRect(x, y, 5 + (y - 88) * 0.25, 1.4); }
-    const bx = 60 + ((t * 2) % 90); g.fillStyle = '#1d1c33'; g.beginPath(); g.moveTo(bx - 13, 90); g.lineTo(bx + 13, 90); g.lineTo(bx + 9, 95); g.lineTo(bx - 9, 95); g.fill(); g.beginPath(); g.moveTo(bx, 88); g.lineTo(bx, 62); g.lineTo(bx + 13, 86); g.fill();
-    this.texture.needsUpdate = true;
-  }
-}
 
 /** The turning load of a washing machine, seen through its door. */
 function drum(o: HouseObject): THREE.Group {

@@ -349,6 +349,12 @@ export class Life {
   async switches(home: string): Promise<Map<string, boolean>> {
     return new Map((await this.db.sql<{ object: string; is_on: boolean }>('select object, is_on from object_state where home_id = $1', [home])).map((r) => [r.object, r.is_on]));
   }
+  async stations(home: string): Promise<Map<string, string>> {
+    return new Map((await this.db.sql<{ object: string; station: string }>("select object, station from object_state where home_id = $1 and station <> ''", [home])).map((r) => [r.object, r.station]));
+  }
+  async tune(home: string, object: string, station: string) {
+    await this.db.sql('insert into object_state (home_id, object, is_on, station) values ($1, $2, true, $3) on conflict (home_id, object) do update set station = excluded.station', [home, object, station]);
+  }
   async flip(home: string, object: string, on: boolean) {
     await this.db.sql('insert into object_state (home_id, object, is_on) values ($1, $2, $3) on conflict (home_id, object) do update set is_on = excluded.is_on', [home, object, on]);
   }

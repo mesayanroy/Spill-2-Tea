@@ -41,6 +41,11 @@ export const TRIMMINGS = {
     k.rod(wood(o), w / 2, d - 0.012, [0, 0.3 - (d - 0.012) / 2, -0.006], w / 2, [Math.PI / 2, 0, 0], 48); k.put(M.brass, new THREE.TorusGeometry(w / 2 - 0.018, 0.006, 8, 48), [0, 0.3, d / 2 - 0.01]);
     k.box(wood(o), 0.284, 0.1, 0.026, [0, 0.002, -d / 2 + 0.024], 0.004);
   },
+  remote(k, _o, w, h, d) {
+    k.box(paint('#1d1f24', 0.45), w, h, d, [0, 0, 0], 0.007); k.put(paint('#d94f64', 0.4), new THREE.CylinderGeometry(0.006, 0.006, 0.004, 12), [0, h, -d / 2 + 0.018]);
+    for (let i = 0; i < 3; i++) for (let j = 0; j < 4; j++) k.put(paint('#8d929b', 0.5), new THREE.CylinderGeometry(0.0045, 0.0045, 0.004, 10), [(i - 1) * 0.014, h, -0.03 + j * 0.017]);
+    k.put(paint('#8d929b', 0.5), new THREE.TorusGeometry(0.012, 0.0028, 8, 20), [0, h + 0.001, d / 2 - 0.03], [Math.PI / 2, 0, 0]);
+  },
   speaker(k, o, w, h, d) {
     k.box(wood(o), w, h - 0.05, d, [0, 0.05, 0], 0.012); k.box(M.iron, w - 0.04, 0.05, d - 0.04, [0, 0, 0], 0.004); k.box(fabric('#3b3b40'), w - 0.03, h - 0.12, 0.012, [0, 0.085, d / 2], 0.004);
     for (const [y, r] of [[0.32, 0.085], [0.56, 0.085], [0.76, 0.035]] as const) k.put(M.brass, new THREE.TorusGeometry(Math.min(r, w / 2 - 0.03), 0.003, 8, 36), [0, y * (h / 0.95), d / 2 + 0.007]);

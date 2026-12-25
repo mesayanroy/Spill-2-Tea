@@ -34,6 +34,8 @@ export const live = {
   sky: { hour: 17.6, rain: 0, wet: 0, dusk: 0.5, ready: false },
   /** Which lamps and machines are on. */
   on: new Map(OBJECTS.flatMap((o) => (o.power ? [[o.id, o.power.start] as [string, boolean]] : []))),
+  /** The station of each set, and when it last changed, on the server's clock. */
+  tuned: new Map<string, string>(), tunedAt: new Map<string, number>(),
   things: new Map<string, ThingView>(), thingsVersion: '', partnerId: '',
   /** Where the pet is and what it is doing. */
   pet: { x: 0, z: 0, yaw: 0, speed: 0, act: 'idle', ball: 0, bx: 0, bz: 0 },

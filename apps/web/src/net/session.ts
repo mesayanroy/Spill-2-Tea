@@ -1,11 +1,11 @@
-import { type Placed, CODE_REPLACED, INTERP_DELAY_MS, InterpBuffer, LEVELS_OF_TRUST, PAIRS, TICKS_PER_SEC, itemById, type Asked, type ChatLine, type CookView, type GameView, type Doorstep, type LifeView, type Look, type MoveMsg, type NoteRead, type PairId, type PairView, type PetCard, type PetSays, type PetView, type PlayerView, type Pose, type Reaction, type ThingView, type Unwrapped, type WishName, type WishOf, type WorkResult } from '@s2t/shared';
+import { SETS, SET_IDS, type Meet, type SignalMsg, type Placed, CODE_REPLACED, INTERP_DELAY_MS, InterpBuffer, LEVELS_OF_TRUST, PAIRS, TICKS_PER_SEC, itemById, type Asked, type ChatLine, type CookView, type GameView, type Doorstep, type LifeView, type Look, type MoveMsg, type NoteRead, type PairId, type PairView, type PetCard, type PetSays, type PetView, type PlayerView, type Pose, type Reaction, type ThingView, type Unwrapped, type WishName, type WishOf, type WorkResult } from '@s2t/shared';
 import { Client, type Room } from '@colyseus/sdk';
 import { get, set, tell, unlock } from '../store';
 import { live, serverNow } from '../world';
 import { SERVER, api, beSomebody, forget, isGuest, signOut, token, wake } from './account';
-import { startVoice, stopVoice } from './voice';
+import { hangUp, heardSignal, heardSpeech, voiceChanged } from './voice';
 
-type HomeStateView = { players: Map<string, PlayerView>; things: Map<string, Omit<ThingView, 'spot'> & { x: number; y: number; z: number; yaw: number }>; on: Map<string, boolean>; pair?: PairView; cook?: CookView; game?: GameView; pet?: PetView & { bx: number; bz: number }; tz: string; rain: boolean; rainy: boolean };
+type HomeStateView = { players: Map<string, PlayerView>; things: Map<string, Omit<ThingView, 'spot'> & { x: number; y: number; z: number; yaw: number }>; on: Map<string, boolean>; tuned?: Map<string, string>; pair?: PairView; cook?: CookView; game?: GameView; pet?: PetView & { bx: number; bz: number }; tz: string; rain: boolean; rainy: boolean };
 type Room_ = Room<unknown, HomeStateView>;
 
 let room: Room_ | null = null;
@@ -37,7 +37,7 @@ export async function joinHome(code: string, p: Person): Promise<void> { await b
 export async function leaveAndSignOut(): Promise<void> {
   const r = room;
   room = null;
-  stopVoice();
+  hangUp();
   await r?.leave();
   await signOut();
   location.assign('/');
@@ -52,7 +52,6 @@ export async function enter(quietly = false): Promise<boolean> {
     const r = await api<{ seat: Seat; memberId: string; name: string }>('enter', { timeZone: HERE });
     set({ memberId: r.memberId, name: r.name });
     wire((await new Client(SERVER).consumeSeatReservation(r.seat)) as unknown as Room_, r.memberId);
-    void startVoice();
     return true;
   } catch (e) {
     if ((e as { kind?: string }).kind === 'signed_out') { forget(); set({ phase: DOOR, error: GONE ?? (e as Error).message, reconnecting: false }); }
@@ -73,7 +72,6 @@ async function dropped(r: Room_): Promise<void> {
   }
 }
 async function back(): Promise<void> {
-  stopVoice();
   set({ reconnecting: true, partner: null, asked: null, waiting: null, panel: null, draft: null, moment: null, cooking: null });
   live.pair = null; live.route = [];
   for (const until = Date.now() + 150_000; Date.now() < until && !room; await pause(1500)) if (get().phase !== 'home' || await enter(true)) return;
@@ -118,7 +116,7 @@ function wire(r: Room_, me: string) {
     if (room !== r) return;
     room = null;
     if (code !== CODE_REPLACED && get().phase === 'home') { void back(); return; }
-    stopVoice();
+    hangUp();
     set({ reconnecting: false, partner: null, asked: null, waiting: null, panel: null, draft: null, moment: null, phase: code === CODE_REPLACED ? 'replaced' : 'lost', error: null });
     unlock();
   });
@@ -157,6 +155,8 @@ function hear(r: Room_) {
     if (get().waiting?.id === id && (why === 'not_now' || why === 'no_answer')) tell('Not right now. That is all right.');
     set((s) => ({ asked: s.asked?.id === id ? null : s.asked, waiting: s.waiting?.id === id ? null : s.waiting }));
   });
+  r.onMessage<SignalMsg>('signal', heardSignal); r.onMessage<Uint8Array>('speech', heardSpeech);
+  r.onMessage<Meet>('meet', (meet) => { set({ meet }); });
   r.onMessage<string>('sorry', (why) => tell(SORRY[why] ?? 'That did not work. Try again.'));
   r.onMessage<NonNullable<ReturnType<typeof get>['work']>>('work', (work) => { unlock(); set({ work, panel: 'work' }); });
   r.onMessage<WorkResult>('work_result', (result) => set({ result, work: null, panel: 'result' }));
@@ -181,6 +181,12 @@ function mirror(state: HomeStateView, me: string) {
   const g = state.game;
   live.game = g?.kind ? { kind: g.kind, a: g.a, b: g.b, turn: g.turn, na: g.na, nb: g.nb, sa: g.sa, sb: g.sb, shotAt: g.shotAt, aim: g.aim, high: g.high, power: g.power, guard: g.guard, guardAt: g.guardAt, result: g.result, over: g.over } : null;
   state.on.forEach((on, id) => { live.on.set(id, on); });
+  state.tuned?.forEach((station, id) => { if (live.tuned.get(id) !== station) { if (live.tuned.has(id)) live.tunedAt.set(id, serverNow()); live.tuned.set(id, station); } });
+  if (SET_IDS.some((id) => s.sets[id].station !== (live.tuned.get(id) ?? '') || s.sets[id].on !== SETS[id].with.some((x) => live.on.get(x))))
+    set({ sets: Object.fromEntries(SET_IDS.map((id) => [id, { on: SETS[id].with.some((x) => live.on.get(x)), station: live.tuned.get(id) ?? '' }])) as typeof s.sets });
+  let talking = false, theyTalk = false;
+  state.players.forEach((q, id) => { if (id === me) talking = q.voice; else theyTalk = q.voice && q.online; });
+  voiceChanged(me, live.partnerId, talking, theyTalk);
   live.tz = state.tz; live.rain = state.rain;
   let mine = s.zones.me, theirs = s.zones.partner;
   state.players.forEach((q, id) => { if (id === me) mine = q.tz; else theirs = q.tz; });
@@ -214,7 +220,7 @@ export function sendMove(now: number): void {
   const m = live.me, f = (v: number) => Math.round(v * 1000) / 1000;
   const msg: Omit<MoveMsg, 't'> = {
     x: f(m.x), y: f(m.y), z: f(m.z), yaw: f(m.yaw), look: f(m.look), pitch: f(m.pitch), speed: f(m.speed), n: live.placed,
-    motion: Math.abs(m.speed) > 1.6 ? 'hurry' : m.speed ? 'walk' : 'idle',
+    motion: m.speed > 2.5 ? 'run' : Math.abs(m.speed) > 1.6 ? 'hurry' : m.speed ? 'walk' : 'idle',
   };
   const key = JSON.stringify(msg);
   if (key === last && now - lastSent < 1000) return;
@@ -222,6 +228,8 @@ export function sendMove(now: number): void {
   room.send('move', { ...msg, t: Math.round(performance.timeOrigin + now) });
 }
 
+export const signal = (msg: SignalMsg): void => { room?.send('signal', msg); };
+export const speak = (sound: Uint8Array): void => { room?.sendBytes('speech', sound); };
 export const inRoom = (): boolean => !!room;
 export const say = (text: string): void => { room?.send('chat', { text }); };
 export const unsay = (id: string): void => { room?.send('chat_delete', id); };

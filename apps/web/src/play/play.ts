@@ -1,4 +1,4 @@
-import { FULL_PRESS, GOAL, RIM, SPOT, WIND_UP, flightOf, places, standOf, type Flight, type GameId, type GameView, type GuardTo, type RolePose } from '@s2t/shared';
+import { FULL_PRESS, GOAL, spotOf, RIM, SPOT, WIND_UP, flightOf, places, standOf, type Flight, type GameId, type GameView, type GuardTo, type RolePose } from '@s2t/shared';
 import { wish } from '../net/session';
 import { get } from '../store';
 import { live, serverNow } from '../world';
@@ -115,8 +115,30 @@ const SCORED = (g: GameView) => ['goal', 'swish', 'rim', 'bank'].includes(g.resu
 /** In a dive both hands stretch out over the head, whichever way the body lies. */
 export const diving = (who: Who): boolean => !!live.game && live.busy[who] === 'play' && live.game.kind === 'penalties' && live.game.turn !== idOf(who) && ['left', 'right'].includes(guarding(who)?.to ?? '');
 
-/** Where the ball lies or is held while nobody throws. */
-export function ballAt(kind: 'football' | 'basketball'): { x: number; y: number; z: number; held: Who | null } {
+/** Keeping the ball up, alone or from one to the other. Both screens count the touches by the house clock. */
+const UP = { me: 0.74, two: 1.12 }, LOW = 0.36;
+const together = (): boolean => live.pair?.action === 'juggle' && !live.pair.stopAt && serverNow() > live.pair.startAt;
+export const juggling = (): boolean => together() || live.busy.me === 'juggle' || live.busy.partner === 'juggle';
+/** The foot under the ball, 0 resting and 1 at its highest. */
+export function kickNow(who: Who): number {
+  const two = together(), long = two ? UP.two : UP.me, t = serverNow() / 1000 / long, n = Math.round(t), near = (t - n) * long;
+  if (two && (n % 2 === 0) !== live.seat[who].endsWith('/a')) return 0;
+  return Math.exp(-((near / 0.12) ** 2)) - 0.16 * Math.exp(-(((near + 0.26) / 0.08) ** 2));
+}
+function keptUp(): { x: number; y: number; z: number; held: null; touch: number } | null {
+  const two = together(), who = two ? 'me' : live.busy.me === 'juggle' ? 'me' : live.busy.partner === 'juggle' ? 'partner' : null;
+  if (!who) return null;
+  const foot = (seat: string) => { const s = spotOf(seat); if (!s) return null; const [f, l] = [0.5, -0.09]; return { x: s.at[0] + Math.sin(s.yaw) * f + Math.cos(s.yaw) * l, z: s.at[2] + Math.cos(s.yaw) * f - Math.sin(s.yaw) * l }; };
+  const long = two ? UP.two : UP.me, t = serverNow() / 1000 / long, n = Math.floor(t), u = t - n, a = foot(two ? 'turf/a' : live.seat[who]), b = two ? foot('turf/b') : a;
+  if (!a || !b) return null;
+  const [p, q] = n % 2 ? [b, a] : [a, b];
+  return { x: p.x + (q.x - p.x) * u, y: LOW + 0.5 * 9.81 * long * long * u * (1 - u), z: p.z + (q.z - p.z) * u, held: null, touch: n };
+}
+
+/** Where the ball lies or is held while nobody throws. `touch` counts the feet it has met. */
+export function ballAt(kind: 'football' | 'basketball'): { x: number; y: number; z: number; held: Who | null; touch?: number } {
+  const up = kind === 'football' && !live.game ? keptUp() : null;
+  if (up) return up;
   const g = live.game, here = !!g && (kind === 'football') === (g.kind === 'penalties'), f = here ? flight() : null;
   if (here && f && f.t >= 0) return { ...f.f.at(f.t), held: null };
   if (here && kind === 'basketball' && !g.over) return { x: 0, y: 0, z: 0, held: g.turn === get().memberId ? 'me' : 'partner' };

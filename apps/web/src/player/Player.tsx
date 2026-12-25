@@ -1,4 +1,4 @@
-import { HURRY_SPEED, WALK_SPEED, changeLevel, floorY, lerpAngle, sameFlight, spotOf, walkFactor } from '@s2t/shared';
+import { HURRY_SPEED, JUMP, SPRINT_SPEED, WALK_SPEED, changeLevel, floorY, lerpAngle, sameFlight, spotOf, walkFactor } from '@s2t/shared';
 import { useFrame, useThree } from '@react-three/fiber';
 import { CapsuleCollider, CuboidCollider, RigidBody, useRapier, type RapierCollider } from '@react-three/rapier';
 import { useEffect, useMemo, useRef } from 'react';
@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { useBody } from '../avatar/useBody';
 import { aim, driveOf, held, occasion, talkOf } from '../avatar/actors';
 import { sendMove, stopAll, wish } from '../net/session';
-import { toggleMute } from '../net/voice';
+import { voiceKey } from '../net/voice';
 import { get, useStore } from '../store';
 import { live, renderInfo, serverNow } from '../world';
 import { colliderBoxes } from './boxes';
@@ -14,6 +14,7 @@ import { mirrorYaw } from './dressing';
 import { axis, bindInput, input } from './input';
 
 const R = 0.24, HALF = 0.6;
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 export function Colliders() {
@@ -27,7 +28,7 @@ export function Player() {
   const { gl, camera } = useThree();
   const { world } = useRapier();
   const collider = useRef<RapierCollider>(null);
-  const v = useRef({ speed: 0, vx: 0, vz: 0, eye: 1.6, bob: 0, turning: false, stood: 0, was: false, occasion: '', turn: 0, yaw: 0 });
+  const v = useRef({ speed: 0, vx: 0, vz: 0, eye: 1.6, bob: 0, turning: false, stood: 0, was: false, occasion: '', turn: 0, yaw: 0, hop: -1, dip: 0, fov: 68 });
   const controller = useMemo(() => {
     const c = world.createCharacterController(0.015);
     c.setSlideEnabled(true);
@@ -47,9 +48,10 @@ export function Player() {
 
     // Forward is (sin look, cos look); right is a quarter turn clockwise from above.
     const f = [Math.sin(me.look), Math.cos(me.look)] as const, r = [-Math.cos(me.look), Math.sin(me.look)] as const;
-    const len = Math.hypot(a.x, a.z) || 1, top = (a.hurry ? HURRY_SPEED : WALK_SPEED) * (a.slow ?? 1) * walkFactor(get().life?.needs.energy ?? 100);
+    const len = Math.hypot(a.x, a.z) || 1, top = (a.run && a.z > 0 ? SPRINT_SPEED : a.hurry ? HURRY_SPEED : WALK_SPEED) * (a.slow ?? 1) * walkFactor(get().life?.needs.energy ?? 100);
     const wx = ((f[0] * a.z + r[0] * a.x) / len) * top, wz = ((f[1] * a.z + r[1] * a.x) / len) * top;
-    s.vx += (wx - s.vx) * k(10); s.vz += (wz - s.vz) * k(10);
+    const quick = a.run ? 5 : 10;
+    s.vx += (wx - s.vx) * k(quick); s.vz += (wz - s.vz) * k(quick);
     if (Math.hypot(s.vx, s.vz) < 0.01) s.vx = s.vz = 0;
 
     const col = collider.current;
@@ -69,7 +71,7 @@ export function Player() {
   };
 
   useEffect(() => () => { world.removeCharacterController(controller); }, [world, controller]);
-  useEffect(() => bindInput(gl.domElement, toggleMute), [gl]);
+  useEffect(() => bindInput(gl.domElement, voiceKey), [gl]);
   useEffect(() => {
     if (!body) return;
     live.body.me = body; live.bodies.push(body);
@@ -118,7 +120,8 @@ export function Player() {
     me.look = wrap(me.look - input.dx * 0.0021);
     me.pitch = THREE.MathUtils.clamp(me.pitch - input.dy * 0.0021, -1.45, 1.4);
     input.dx = input.dy = 0;
-    const a = axis();
+    const a = axis(), free = !live.pair && !live.busy.me && !live.carry.me; // running and jumping are for empty hands and nothing going on
+    if (!free) { a.hurry ||= !!a.run; a.run = false; }
 
     // Walking away from the pet ends the stroking, like getting up ends sitting.
     if (live.busy.me && (a.x || a.z || live.route[0]) && performance.now() - s.stood > 600) { s.stood = performance.now(); stopAll(); }
@@ -126,9 +129,12 @@ export function Player() {
     // A slow computer draws fewer pictures, but walks just as fast: the time since the last one is walked in short steps.
     const time = Math.min(raw, 0.25), steps = Math.max(1, Math.ceil(time / 0.05 - 0.01));
     const now = performance.now();
+    if (input.hop) { if (free && s.hop < 0 && now - input.hop < 500) s.hop = 0; input.hop = 0; }
     for (let n = 1; n <= steps; n++) {
       walk(time / steps, { ...a });
-      me.y = floorY(me.x, me.z);
+      if (s.hop >= 0 && (s.hop += time / steps) > JUMP.seconds) { s.hop = -1; s.dip = 1; }
+      const u = Math.max(0, s.hop) / JUMP.seconds;
+      me.y = floorY(me.x, me.z) + 4 * JUMP.height * u * (1 - u);
       if (n < steps) sendMove(now - (1 - n / steps) * time * 1000); // the way around a corner, not a line straight through it
     }
 
@@ -154,7 +160,10 @@ export function Player() {
     s.bob += ground * dt * 5.2;
     const eye = body?.eyeHeight ?? 1.6;
     s.eye += (eye - s.eye) * k(8);
-    camera.position.set(me.x, me.y + s.eye + Math.sin(s.bob) * 0.012 * Math.min(1, ground), me.z);
+    s.dip *= Math.exp(-9 * dt); // the knees give a little on landing
+    const fov = 68 + (calm.matches ? 0 : 5 * THREE.MathUtils.smoothstep(ground, HURRY_SPEED + 0.2, SPRINT_SPEED - 0.2));
+    if (Math.abs(fov - s.fov) > 0.02) { s.fov += (fov - s.fov) * k(5); (camera as THREE.PerspectiveCamera).fov = s.fov; camera.updateProjectionMatrix(); }
+    camera.position.set(me.x, me.y + s.eye - 0.07 * s.dip + Math.sin(s.bob) * 0.012 * Math.min(1.7, ground), me.z);
     camera.rotation.set(me.pitch, me.look + Math.PI, 0, 'YXZ');
     if (body) {
       // Stand the body a little behind the eyes, so looking down shows chest, hands and feet and not the inside of the neck.

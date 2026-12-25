@@ -3,7 +3,7 @@ import { doing } from '@s2t/shared';
 import { aiming } from '../house/Things';
 import { inGame, myTurn, throwing } from '../play/play';
 import { look, withPartner } from '../player/focus';
-import { input } from '../player/input';
+import { input, setHere } from '../player/input';
 import { canFill, drag, fillScreen, key, lookAtPoint, noGhost, stayAwake } from '../player/touch';
 import { set, useStore } from '../store';
 import { live } from '../world';
@@ -27,7 +27,7 @@ const REACH = 52;
 /** Left thumb: put it down anywhere on the left and push. All the way out is a hurry. */
 function Stick() {
   const base = useRef<HTMLDivElement>(null), knob = useRef<HTMLElement>(null), s = useRef({ id: -1, x: 0, y: 0 });
-  const rest = () => { s.current.id = -1; input.stick = null; const b = base.current; if (b) { b.style.left = b.style.top = ''; b.classList.remove('on'); } if (knob.current) knob.current.style.transform = ''; };
+  const rest = () => { s.current.id = -1; input.stick = null; input.run = false; const b = base.current; if (b) { b.style.left = b.style.top = ''; b.classList.remove('on'); } if (knob.current) knob.current.style.transform = ''; };
   useEffect(() => rest, []);
   const move = (e: PointerEvent) => {
     if (e.pointerId !== s.current.id) return;
@@ -60,8 +60,8 @@ function Eyes({ full }: { full: boolean }) {
   );
 }
 
-type Now = { use: string; thing: string; more: boolean; who: string; turn: boolean; game: '' | 'shoot' | 'dive' | 'jump' };
-const NONE: Now = { use: '', thing: '', more: false, who: '', turn: false, game: '' };
+type Now = { use: string; thing: string; more: boolean; who: string; turn: boolean; game: '' | 'shoot' | 'dive' | 'jump'; legs: '' | 'Jump' | 'Run' | 'Walk'; remote: boolean };
+const NONE: Now = { use: '', thing: '', more: false, who: '', turn: false, game: '', legs: '', remote: false };
 /** Every action of the game for thumbs. What a button does is written on it. */
 export function Touch() {
   const { touch, panel, chatOpen, commanding, moment, busy, seated, waiting, asked, cooking, pet, partner, ready, help, unread } = useStore();
@@ -73,7 +73,8 @@ export function Touch() {
     const t = setInterval(() => {
       const f = look(), p = withPartner(), g = live.game;
       const next: Now = { use: f?.choices[0]?.label ?? '', thing: f?.name ?? '', more: (f?.choices.length ?? 0) > 1, who: p?.name ?? '', turn: !!aiming.item,
-        game: !g || !inGame() || g.over ? '' : myTurn() ? 'shoot' : g.kind === 'penalties' ? 'dive' : g.kind === 'one_on_one' ? 'jump' : '' };
+        game: !g || !inGame() || g.over ? '' : myTurn() ? 'shoot' : g.kind === 'penalties' ? 'dive' : g.kind === 'one_on_one' ? 'jump' : '',
+        legs: live.seat.me || live.pair || live.busy.me || live.carry.me ? '' : input.stick && input.stick.z > 0.3 ? (input.run ? 'Walk' : 'Run') : 'Jump', remote: !!setHere() };
       setNow((was) => (JSON.stringify(was) === JSON.stringify(next) ? was : next));
     }, 100);
     return () => { clearInterval(t); };
@@ -87,20 +88,23 @@ export function Touch() {
       <div className="keys menu">
         <Key code="KeyB" name="Your things">Things</Key>
         <Key code="KeyT" name="Chat">{unread ? `${unread} new` : 'Chat'}</Key>
+        <Key code="KeyM" name="Map" />
         {pet && <Key code="KeyC" name={`Talk to ${pet.name}`}>{pet.name}</Key>}
         {!full && canFill() && <button type="button" className="key" onClick={() => void fillScreen()} aria-label="Full screen"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" fill="none" stroke="currentColor" strokeWidth="2.4" /></svg></button>}
       </div>
       <div className="keys right">
         {(act || seated || waiting) && <Key code="KeyX" name="Stop" className="stop">{moment ? 'Let go' : busy ? 'Stop' : seated ? 'Get up' : 'Never mind'}</Key>}
+        {(act === 'watch' || (!act && seated)) && now.remote && <Key code="KeyF" name="Remote" />}
         {!act && now.turn && <Key code="KeyR" name="Turn it">Turn it</Key>}
         {!act && partner && now.who && !asked && <Key code="KeyQ" name="Your partner" className="love">{now.who}</Key>}
         {!act && now.use && <Key code="KeyE" name="Use" className="main"><small>{now.thing}</small>{now.use}{now.more && <small>hold for more</small>}</Key>}
         {now.game === 'dive' && <><Key code="KeyA" name="Dive left" className="wide">Dive left</Key><Key code="KeyW" name="Jump" className="wide">Jump</Key><Key code="KeyD" name="Dive right" className="wide">Dive right</Key></>}
+        {!space && !act && now.legs && <Key code="Space" name={now.legs} className="legs" />}
         {space && <Key code="Space" name={space} className="main big" />}
       </div>
       {help && (
         <div className="thumbs" role="dialog" aria-label="How to play">
-          <p><b>Left thumb</b> walks. Push further to hurry.</p><p><b>Right thumb</b> looks around. Tap a thing to look at it.</p><p>The button on the right does what it says. <b>Hold</b> it for more.</p>
+          <p><b>Left thumb</b> walks. Push further to hurry, or press <b>Run</b>.</p><p><b>Right thumb</b> looks around. Tap a thing to look at it. <b>Map</b> shows the way.</p><p>The button on the right does what it says. <b>Hold</b> it for more.</p>
           <p className="choices"><button type="button" className="primary" onClick={() => { set({ help: false }); }}>Got it</button>{!full && canFill() && <button type="button" onClick={() => { set({ help: false }); void fillScreen(); }}>Play full screen</button>}</p>
         </div>
       )}
