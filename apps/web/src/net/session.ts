@@ -2,7 +2,7 @@ import { SETS, SET_IDS, type Meet, type SignalMsg, type Placed, CODE_REPLACED, I
 import { Client, type Room } from '@colyseus/sdk';
 import { get, set, tell, unlock } from '../store';
 import { live, serverNow } from '../world';
-import { SERVER, api, beSomebody, forget, isGuest, signOut, token, wake } from './account';
+import { SERVER, api, beSomebody, forget, isGuest, putAway, signOut, token, wake } from './account';
 import { hangUp, heardSignal, heardSpeech, voiceChanged } from './voice';
 
 type HomeStateView = { players: Map<string, PlayerView>; things: Map<string, Omit<ThingView, 'spot'> & { x: number; y: number; z: number; yaw: number }>; on: Map<string, boolean>; tuned?: Map<string, string>; pair?: PairView; cook?: CookView; game?: GameView; pet?: PetView & { bx: number; bz: number }; tz: string; rain: boolean; rainy: boolean };
@@ -34,6 +34,20 @@ export async function arrive(): Promise<void> {
 }
 export async function createHome(p: Person): Promise<void> { await beSomebody(); await api('homes', card(p)); await enter(); }
 export async function joinHome(code: string, p: Person): Promise<void> { await beSomebody(); await api('homes/join', { ...card(p), code }); await arrive(); }
+/** Out of the front door. The home and everything in it stay as they are, and the partner sees them asleep in bed. */
+export async function leaveHouse(): Promise<void> {
+  const r = room, s = get();
+  room = null; hangUp(); unlock();
+  set({ phase: 'left', error: null, homeOf: s.partner ? `${s.name} and ${s.partner.name}` : s.name, reconnecting: false, partner: null, chat: [], chatOpen: false, unread: 0, asked: null, waiting: null, panel: null, draft: null, moment: null, cooking: null, goal: null, start: null, meet: null, life: null, gains: null, busy: '', seated: false });
+  live.pair = null; live.route = [];
+  await r?.leave().catch(() => { /* it is closed already */ });
+}
+/** Without accounts a home hangs on the key in this browser. That key is put away, and a new home or a room code can be tried. */
+export function anotherHome(): void {
+  putAway(get().homeOf);
+  const u = new URL(location.href); u.searchParams.delete('code'); history.replaceState(null, '', u);
+  set({ phase: 'start', error: null });
+}
 export async function leaveAndSignOut(): Promise<void> {
   const r = room;
   room = null;
@@ -138,6 +152,10 @@ function hear(r: Room_) {
   r.onMessage<LifeView>('life', (life) => {
     const was = get().life;
     set({ life });
+    if (was) {
+      const up = (a: number, b: number) => Math.round((a - b) * 10) / 10, g = { health: up(life.health, was.health), love: up(life.bond, was.bond), trust: life.trust - was.trust };
+      if (g.trust > 0 || g.health >= 0.5 || g.love >= 0.1) set((s) => ({ gains: { ...g, id: (s.gains?.id ?? 0) + 1 } }));
+    }
     if (was && life.level > was.level) tell('Your home has reached a new level.');
   });
   r.onMessage<PetCard | null>('pet', (pet) => {

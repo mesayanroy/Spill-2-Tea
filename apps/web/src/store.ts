@@ -3,10 +3,10 @@ import { LOOK_START, type Meet, type SetId } from '@s2t/shared';
 import { create } from 'zustand';
 import { autoQuality, chosenQuality, type Quality } from './quality';
 
-export type Phase = 'checking' | 'sign_in' | 'link_sent' | 'start' | 'asking' | 'entering' | 'home' | 'replaced' | 'lost';
+export type Phase = 'checking' | 'sign_in' | 'link_sent' | 'start' | 'asking' | 'entering' | 'home' | 'replaced' | 'lost' | 'left';
 export type Partner = { name: string; avatar: string; online: boolean; asleep: boolean };
 
-export type Panel = 'shop' | 'wrap' | 'bag' | 'work' | 'result' | 'unwrapped' | 'rate' | 'menu' | 'adopt' | 'pet' | 'note' | 'note_read' | 'fetch' | 'recipes' | 'closet' | 'map' | 'remote' | null;
+export type Panel = 'shop' | 'wrap' | 'bag' | 'work' | 'result' | 'unwrapped' | 'rate' | 'menu' | 'adopt' | 'pet' | 'note' | 'note_read' | 'fetch' | 'recipes' | 'closet' | 'map' | 'remote' | 'leave' | null;
 export type Goal = { x: number; z: number; name: string; /** Follows the partner about. */ partner?: boolean };
 type State = {
   phase: Phase; error: string | null; reconnecting: boolean;
@@ -21,7 +21,11 @@ type State = {
   /** What is on, and what the remote control in my hand is for. */
   sets: Record<SetId, { on: boolean; station: string }>; remote: SetId;
   /** Where I asked to be shown the way to. */
-  goal: Goal | null;
+  goal: Goal | null; /** Where the way begins, when that is not where I am. */ start: Goal | null;
+  /** Whose home it was that I just walked out of. */
+  homeOf: string;
+  /** What the last thing we did was good for, shown for a moment. */
+  gains: { health: number; love: number; trust: number; id: number } | null;
   /** The partner asks me to come somewhere. */
   meet: Meet | null;
   /** Everybody's part of the world, and that of the house. */
@@ -40,7 +44,7 @@ type State = {
 
 export const useStore = create<State>(() => ({
   phase: 'checking', error: null, reconnecting: false, memberId: null, name: '', avatar: '',
-  looks: { me: LOOK_START, partner: LOOK_START }, draft: null, partner: null, chat: [], chatOpen: false, unread: 0, voice: 'off', theirVoice: false, line: 'none', volume: Number(localStorage.getItem('s2t.volume') ?? 0.7) || 0, remote: 'tv', goal: null, meet: null,
+  looks: { me: LOOK_START, partner: LOOK_START }, draft: null, partner: null, chat: [], chatOpen: false, unread: 0, voice: 'off', theirVoice: false, line: 'none', volume: Number(localStorage.getItem('s2t.volume') ?? 0.7) || 0, remote: 'tv', goal: null, start: null, homeOf: '', gains: null, meet: null,
   sets: { tv: { on: false, station: '' }, speaker_1: { on: false, station: '' }, gramophone: { on: false, station: '' } }, zones: { me: 'UTC', partner: 'UTC', house: 'UTC' }, rainy: true, raining: false, quality: chosenQuality() ?? autoQuality() ?? 'medium', touch: false, locked: false, help: true, ready: false,
   pet: null, commanding: false, writing: '', reading: null, life: null, door: { code: null, asking: null }, panel: null, note: null, asked: null, waiting: null, moment: null, seated: false, busy: '', cooking: null, work: null, result: null, unwrapped: null, rate: null,
 }));

@@ -23,7 +23,9 @@
 | The remote control (`F`): stations, on and off, own volume. The server keeps the station, one set plays per room | `e2e/together.spec.ts`, 1 room test, photographs of every station |
 | Voice chat (`V`), only when both have joined: LiveKit if there are keys, else straight between the browsers, else by way of the game server after 9 s. Never recorded | `e2e/together.spec.ts` runs the direct way and the server way, `e2e/smooth.spec.ts` the LiveKit way, 1 room test |
 | Jumping (`Space`) and running (`W` and `Space`), seen and heard by the other. The server checks speed and height | `e2e/together.spec.ts`, room and unit tests, photographs |
-| House plan (`M`): where both are, a pin on any place, arrows on the floor and at the top of the screen to get there, asking the other to come | `e2e/together.spec.ts`, photographs |
+| House plan (`M`, the Map button): where both are, from where to where by name or a pin on any place, the way drawn on both levels, arrows on the floor and at the top of the screen to get there, asking the other to come | `e2e/together.spec.ts`, photographs |
+| Leaving the house (`L`, the Leave button) and going back in. A guest can open another home and find the way back to this one | `e2e/together.spec.ts`, `e2e/live.spec.ts` |
+| Cooking and eating together and every kind of training raise health, love and trust. What it was good for is shown next to the numbers | `e2e/life.spec.ts`, 4 unit tests, 1 room test |
 | Keeping a football up on the turf, alone or together | `e2e/together.spec.ts`, photographs |
 | One house clock, four skies that glide into each other, rain with wet ground and drops on the glass, wall clocks with the real time of each of the two | `e2e/sky.spec.ts`, 1 room test, 6 unit tests, photographs of every sky, dry and wet |
 
@@ -78,6 +80,9 @@ Everything is compiled and uploaded behind the loading screen (`scene/Warmup.tsx
 - Below 20 pictures a second people used to walk in slow motion. The time between two pictures is now walked in short steps, and each of them is sent.
 
 - `Space` alone jumps, `W` and `Space` runs. A short tap of `Space` while walking is still a jump.
+- Training raises health, as the owner of the game asked. With the numbers of the spec (fitness +6, energy −15) a session lowered it, because health counts energy as well. Now fitness goes up by 12, half as much again side by side, and what it costs is never more than half of what it gives (`change` in `life/health.ts`).
+- Trust is a number of the couple in whole points: 3 for cooking together, 2 for eating or training together, 1 for small things and for training alone, at most 30 a day. It never falls. Love keeps its limit of 4 a day, so after a long evening together only health and trust still go up.
+- Training alone brings a little love and trust, but does not count as caring for the partner.
 - Voice needs a yes from both, as every other thing for two. Joining asks for the microphone, leaving gives it back.
 - The server accepts messages up to 32 KB (the default of 4 KB cut the connection while two browsers were arranging a call). Every handler has its own, smaller limit.
 

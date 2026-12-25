@@ -1,4 +1,4 @@
-import { BOND_START, COINS_START, DAILY_COST, itemById, pairCoins, pay } from '@s2t/shared';
+import { DOINGS, TRUST_PER_DAY, BOND_START, COINS_START, DAILY_COST, itemById, pairCoins, pay } from '@s2t/shared';
 import { TASKS } from '@s2t/shared/work';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Accounts } from '../src/accounts';
@@ -66,11 +66,31 @@ describe('love and money', () => {
     await life.care(h, 'hug', b, { together: true, key: 'k2' });
     expect((await life.view(h, a)).bond - va.bond).toBeCloseTo(0.6 * 1.15 * (1 - (va.bond / 100) ** 2), 5);
   });
+  it('eating together what they cooked together is good for health, love and trust', async () => {
+    const { a, b, h } = await couple(), see = async () => ({ a: await life.view(h, a), b: await life.view(h, b) });
+    for (const id of [a, b]) await life.feel(h, id, { food: -45, energy: -30, fitness: -20 });
+    const v0 = await see(), dish = await life.cooked(h, 'dal', [a, b], 1, 'c'); await life.place(h, 'dish', dish, 'dining_table'); await life.eaten(h, dish, [a, b]);
+    const v1 = await see(); for (const w of ['a', 'b'] as const) { expect(v1[w].health - v0[w].health).toBeGreaterThan(12); expect(v1[w].bond).toBeGreaterThan(v0[w].bond + 2); expect(v1[w].trust - v0[w].trust).toBe(5); }
+  });
+  it('training is good for health, love and trust, and for two even more', async () => {
+    const { a, b, h } = await couple(), see = async () => ({ a: await life.view(h, a), b: await life.view(h, b) }), v1 = await see();
+    await life.train(h, a, DOINGS.curl.needs);
+    const v2 = await see(), alone = v2.a.health - v1.a.health; expect(alone).toBeGreaterThan(1); expect(v2.b.health).toBe(v1.b.health); expect(v2.a.trust - v1.a.trust).toBe(1); expect(v2.a.bond).toBeGreaterThan(v1.a.bond); expect(v2.a.coins).toBe(v1.a.coins);
+    await life.care(h, 'sport', a, { together: true, key: 's', needs: DOINGS.curl.needs });
+    const v3 = await see(); for (const w of ['a', 'b'] as const) { expect(v3[w].health - v2[w].health).toBeGreaterThan(alone); expect(v3[w].trust - v2[w].trust).toBe(2); }
+    expect(v3.a.bond - v2.a.bond).toBeGreaterThan((v2.a.bond - v1.a.bond) * 2);
+  });
+  it('training alone helps before a partner has moved in, and does not count as caring for them later', async () => {
+    const id = await person('solo'); await accounts.create(id, card('Asha')); const h1 = (await home(id)).homeId, was = await life.view(h1, id);
+    await life.train(h1, id, DOINGS.run.needs); const now1 = await life.view(h1, id); expect(now1.health).toBeGreaterThan(was.health); expect([now1.trust, now1.bond]).toEqual([0, was.bond]);
+    const { a, h } = await couple(); clock += 23 * HOUR; await life.train(h, a, DOINGS.run.needs); const before = (await life.view(h, a)).bond; clock += 5 * HOUR;
+    expect((await life.view(h, a)).bond, 'a day without the other is still a day without the other').toBeLessThan(before);
+  });
   it('never gives more than 4 bond or 120 shared coins in a day', async () => {
     const { a, h } = await couple();
     for (let i = 0; i < 12; i++) for (const c of ['cook', 'cuddle', 'sleep', 'dance'] as const) await life.care(h, c, a, { together: true, key: `${c}${i}` });
     const v = await life.view(h, a);
-    expect(v.bond).toBeCloseTo(BOND_START + 4, 5); expect(v.coins).toBe(COINS_START + 120);
+    expect(v.bond).toBeCloseTo(BOND_START + 4, 5); expect(v.coins).toBe(COINS_START + 120); expect(v.trust).toBe(TRUST_PER_DAY);
   });
   it('pays the right sum for work, three times a day, and only once per session', async () => {
     const { a, h } = await couple();

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { couple, face, free, photo, snap, walkTo } from './helpers';
+import { couple, face, free, inside, photo, snap, walkTo } from './helpers';
 
 type S2T = {
   live: { me: { x: number; y: number; z: number; speed: number; look: number; pitch: number }; partner: { x: number; y: number; z: number; speed: number } | null; tuned: Map<string, string>; on: Map<string, boolean>; busy: { me: string }; talk: { me: number; partner: number }; correct: unknown; clock: number; body: Record<'me' | 'partner', { air: number } | null> };
@@ -41,6 +41,24 @@ test('a pin on the map leads the way, and the other can be asked to come', async
   await b.getByRole('button', { name: 'Take the pin away' }).click();
   await b.getByRole('button', { name: 'Go to Asha' }).click(); await b.keyboard.press('m');
   await expect(b.getByTestId('way')).toContainText('To Asha');
+});
+
+test('from one room to another on the map, by keys alone, and out of the front door and back', async ({ browser }) => {
+  const { a, b } = await couple(browser, seen);
+  await expect(a.getByLabel('Commands')).toContainText('from where to where');
+  await a.keyboard.press('m'); const plan = a.getByRole('dialog', { name: 'House plan' });
+  await plan.getByLabel('From where').selectOption('Main kitchen'); await plan.getByLabel('To where').selectOption('Gym');
+  await expect(plan.locator('.beside')).toContainText(/Gym\s*\d+ m from Main kitchen/); expect(await plan.getByTestId('route').locator('polyline').count()).toBeGreaterThan(1); await photo(a, 'n-map-trip');
+  // The arrows lead to the beginning first, and then on.
+  await plan.getByRole('button', { name: 'Show me the way' }).click(); await expect(a.getByTestId('way')).toContainText('First to Main kitchen'); await photo(a, 'n-way-first');
+  await walkTo(a, 33.3, 15.7); await expect(a.getByTestId('way')).toContainText('Gym'); await expect(a.getByRole('status')).toContainText('Now follow the arrows to Gym.');
+  await a.keyboard.press('m'); await expect(plan.getByLabel('From where')).toHaveValue(''); await plan.getByLabel('To where').selectOption('Ben'); await expect(plan.locator('.beside b')).toHaveText('To Ben'); await a.keyboard.press('m'); await expect(plan).toHaveCount(0);
+  // Out, and in again to the same place. A second thought is allowed.
+  await a.keyboard.press('l'); await a.getByRole('button', { name: 'Stay', exact: true }).click(); await expect(a.getByRole('dialog')).toHaveCount(0);
+  const was = await snap(a); await a.keyboard.press('l'); await photo(a, 'n-leave'); await a.getByRole('button', { name: 'Leave', exact: true }).click();
+  await expect(a.getByRole('heading', { name: 'You have left the house' })).toBeVisible(); await photo(a, 'n-left'); await expect(b.getByTestId('partner')).toHaveText('Asha is asleep');
+  await a.getByRole('button', { name: 'Go back in' }).click(); await inside(a); await expect(a.getByTestId('partner')).toHaveText('Ben is home'); await expect(b.getByTestId('partner')).toHaveText('Asha is home');
+  const now = await snap(a); expect(Math.hypot(now.me.x - was.me.x, now.me.z - was.me.z)).toBeLessThan(1.5);
 });
 
 test('jumping, running and footsteps, and the other sees and hears them', async ({ browser }) => {

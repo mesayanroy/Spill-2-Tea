@@ -12,7 +12,19 @@ export function liveThrough(n: Needs, hours: number, bond: number): Needs {
   return { ...next, mood: c(rest + (n.mood - rest) * 0.5 ** hours) };
 }
 export type NeedsChange = Partial<Needs>;
-export function change(n: Needs, d: NeedsChange): Needs {
+/** From this much on a change counts as training. */
+export const TRAINS = 3;
+/** Training side by side does half as much again, and a meal for two does more than the same plate alone. */
+export const SIDE_BY_SIDE = 1.5, TABLE_FOR_TWO = { energy: 6, mood: 4 } as const satisfies NeedsChange;
+/** Training makes tired and warm, but by no more than half of what it gives. So nobody ever leaves the gym less well than they came. */
+function eased(n: Needs, d: NeedsChange): NeedsChange {
+  if (!d.fitness || d.fitness < 0) return d;
+  const up = 0.25 * (c(n.fitness + d.fitness) - n.fitness), costs = 0.25 * Math.max(0, -(d.energy ?? 0)) + 0.2 * Math.max(0, -(d.hygiene ?? 0));
+  const k = costs > up / 2 ? up / 2 / costs : 1, less = (v?: number) => (v !== undefined && v < 0 ? v * k : v ?? 0);
+  return { ...d, energy: less(d.energy), hygiene: less(d.hygiene) };
+}
+export function change(n: Needs, by: NeedsChange): Needs {
+  const d = eased(n, by);
   return { energy: c(n.energy + (d.energy ?? 0)), food: c(n.food + (d.food ?? 0)), hygiene: c(n.hygiene + (d.hygiene ?? 0)), fitness: c(n.fitness + (d.fitness ?? 0)), mood: c(n.mood + (d.mood ?? 0)) };
 }
 /** Tired people walk a little slower. Never less than 85% of normal. */

@@ -1,6 +1,6 @@
 import {
   CARE, COINS_START, DRIVE, PANTRY, PET_START, changePet, petThrough, DAILY_COST, NEEDS_START, PAID_SESSIONS_PER_DAY, PAIR_COINS_PER_DAY, TASKS_PER_SESSION,
-  bondGain, change, daysBetween, health, heartsFor, houseDay, itemById, PAINTINGS, levelFor, liveThrough, neglectBond, neglectCoins, neglectHearts,
+  SIDE_BY_SIDE, TABLE_FOR_TWO, trustFor, bondGain, change, daysBetween, health, heartsFor, houseDay, itemById, PAINTINGS, levelFor, liveThrough, neglectBond, neglectCoins, neglectHearts,
   pairCoins, pay, promotion, reactionEffect, recipeById, withinDay,
   type CareId, type JobId, type LifeView, type Needs, type FloorSpot, type NeedsChange, type PetCard, type ThingKind, type PetNeeds, type Reaction, type TaskView,
 } from '@s2t/shared';
@@ -10,7 +10,7 @@ import type { Db, Sql } from './db';
 
 const H = 3600_000, DAY = 24 * H;
 type MemberRow = { id: string; name: string; cared_at: Date; welcome: number; coins: number; hearts: number; costs_at: Date } & Needs;
-type Home = { id: string; tz: string; bond: number; settledAt: number; members: MemberRow[] };
+type Home = { id: string; tz: string; bond: number; trust: number; settledAt: number; members: MemberRow[] };
 export class Refused extends Error {}
 const refuse = (why: string): never => { throw new Refused(why); };
 
@@ -33,11 +33,11 @@ export class Life {
   /** Brings bond, hearts and coins up to the present: neglect first, then the daily costs. */
   private async settle(sql: Sql, id: string): Promise<Home> {
     const now = this.now();
-    const [b] = await sql<{ bond: number; settled_at: Date; time_zone: string }>('select b.bond, b.settled_at, h.time_zone from bond_state b join homes h on h.id = b.home_id where h.id = $1', [id]);
+    const [b] = await sql<{ bond: number; trust: number; settled_at: Date; time_zone: string }>('select b.bond, b.trust, b.settled_at, h.time_zone from bond_state b join homes h on h.id = b.home_id where h.id = $1', [id]);
     if (!b) return refuse('no_home');
     const members = await sql<MemberRow>(`select p.id, p.name, m.cared_at, m.welcome, w.coins, w.hearts, w.costs_at, s.energy, s.food, s.hygiene, s.fitness, s.mood
       from home_members m join profiles p on p.id = m.member_id join wallets w on w.member_id = p.id join health_state s on s.member_id = p.id where m.home_id = $1 order by m.seat`, [id]);
-    const h: Home = { id, tz: b.time_zone, bond: b.bond, settledAt: b.settled_at.getTime(), members };
+    const h: Home = { id, tz: b.time_zone, bond: b.bond, trust: b.trust, settledAt: b.settled_at.getTime(), members };
     const [from, to] = [h.settledAt / H, now / H];
     const couple = members.length === 2;
     if (couple) h.bond = neglectBond(h.bond, Math.min(...members.map((m) => m.cared_at.getTime())) / H, from, to);
@@ -59,7 +59,7 @@ export class Life {
   }
   private async saveBond(sql: Sql, h: Home) {
     h.bond = Math.min(100, Math.max(0, h.bond));
-    await sql('update bond_state set bond = $2, settled_at = $3 where home_id = $1', [h.id, h.bond, new Date(this.now())]);
+    await sql('update bond_state set bond = $2, settled_at = $3, trust = $4 where home_id = $1', [h.id, h.bond, new Date(this.now()), h.trust]);
   }
   /** The only place where coins move. The same key can never be booked twice. */
   private async book(sql: Sql, h: Home, m: MemberRow, amount: number, why: string, key: string, day = houseDay(this.now(), h.tz)): Promise<boolean> {
@@ -81,19 +81,20 @@ export class Life {
 
   /** Counts one caring act. Paired acts count for both. */
   private async careFor(sql: Sql, h: Home, care: CareId, actor: string, o: { together: boolean; key: string }): Promise<string> {
-    const { base, paired } = CARE[care] as { base: number; paired?: boolean }, now = this.now(), day = houseDay(now, h.tz);
+    const { base, paired } = CARE[care] as { base: number; paired?: boolean }, now = this.now(), day = houseDay(now, h.tz), self = care === 'train';
     const me = this.who(h, actor), you = this.other(h, actor), actors = paired ? [me, you] : [me];
-    const [seen] = await sql<{ again: number; today: number }>(`select
+    const [seen] = await sql<{ again: number; today: number; trusted: number }>(`select
       (select count(*)::int from care_events where home_id = $1 and care = $2 and at > $3 and (paired or actor_id = $4)) as again,
-      (select coalesce(sum(gain), 0)::float8 from care_events where home_id = $1 and day = $5) as today`, [h.id, care, new Date(now - DAY), actor, day]);
-    let gain = bondGain({ base, together: o.together, repeats: seen!.again, receiverMood: paired ? (me.mood + you.mood) / 2 : you.mood, bond: h.bond });
-    if (actors.some((a) => a.welcome > 0)) gain *= 2;
+      (select coalesce(sum(gain), 0)::float8 from care_events where home_id = $1 and day = $5) as today,
+      (select coalesce(sum(trust), 0)::int from care_events where home_id = $1 and day = $5) as trusted`, [h.id, care, new Date(now - DAY), actor, day]);
+    let gain = bondGain({ base, together: o.together, repeats: seen!.again, receiverMood: paired ? (me.mood + you.mood) / 2 : self ? me.mood : you.mood, bond: h.bond });
+    if (!self && actors.some((a) => a.welcome > 0)) gain *= 2;
     gain = withinDay(gain, seen!.today);
-    h.bond += gain;
+    const trust = trustFor(base, seen!.trusted);
+    h.bond += gain; h.trust += trust;
     await this.saveBond(sql, h);
     for (const a of actors) {
-      a.welcome = Math.max(0, a.welcome - 1);
-      a.cared_at = new Date(now);
+      if (!self) { a.welcome = Math.max(0, a.welcome - 1); a.cared_at = new Date(now); }
       a.hearts += heartsFor(base);
       await sql('update home_members set cared_at = $2, welcome = $3 where member_id = $1', [a.id, a.cared_at, a.welcome]);
       await sql('update wallets set hearts = $2 where member_id = $1', [a.id, a.hearts]);
@@ -103,14 +104,22 @@ export class Life {
         if (coins > 0) await this.book(sql, h, a, coins, 'together', `care:${o.key}`);
       }
     }
-    const [e] = await sql<{ id: string }>('insert into care_events (home_id, actor_id, paired, care, gain, day, at) values ($1,$2,$3,$4,$5,$6,$7) returning id', [h.id, actor, !!paired, care, gain, day, new Date(now)]);
+    const [e] = await sql<{ id: string }>('insert into care_events (home_id, actor_id, paired, care, gain, day, at, trust) values ($1,$2,$3,$4,$5,$6,$7,$8) returning id', [h.id, actor, !!paired, care, gain, day, new Date(now), trust]);
     return e!.id;
   }
 
   care(home: string, care: CareId, actor: string, o: { together: boolean; key: string; needs?: NeedsChange }): Promise<void> {
     return this.change(home, async (sql, h) => {
       await this.careFor(sql, h, care, actor, o);
-      if (o.needs) for (const m of CARE[care] && 'paired' in CARE[care] ? h.members : [this.who(h, actor)]) await this.saveNeeds(sql, m, o.needs);
+      const needs = o.needs && care === 'sport' && o.needs.fitness ? { ...o.needs, fitness: o.needs.fitness * SIDE_BY_SIDE } : o.needs;
+      if (needs) for (const m of CARE[care] && 'paired' in CARE[care] ? h.members : [this.who(h, actor)]) await this.saveNeeds(sql, m, needs);
+    });
+  }
+  /** Training or playing alone: good for one's own health, and a little for the two of them. */
+  train(home: string, member: string, needs: NeedsChange): Promise<void> {
+    return this.change(home, async (sql, h) => {
+      await this.saveNeeds(sql, this.who(h, member), needs);
+      if (h.members.length === 2) await this.careFor(sql, h, 'train', member, { together: true, key: '' });
     });
   }
 
@@ -148,7 +157,7 @@ export class Life {
       const last = await sql<{ amount: number; why: string; at: Date }>('select amount, why, at from ledger where member_id = $1 order by id desc limit 12', [member]);
       const combined = h.members.reduce((s, m) => s + m.hearts, 0), needs = ({ energy, food, hygiene, fitness, mood }: Needs): Needs => ({ energy, food, hygiene, fitness, mood });
       return {
-        bond: h.bond, level: levelFor(combined), combined: Math.floor(combined), coins: me.coins, hearts: Math.floor(me.hearts), needs: needs(me), health: health(me), welcome: me.welcome,
+        bond: h.bond, trust: h.trust, level: levelFor(combined), combined: Math.floor(combined), coins: me.coins, hearts: Math.floor(me.hearts), needs: needs(me), health: health(me), welcome: me.welcome,
         partner: you ? { hearts: Math.floor(you.hearts), mood: you.mood, health: health(you) } : null,
         work: { job: work!.job as JobId, today: work!.today, left: Math.max(0, PAID_SESSIONS_PER_DAY - work!.today), sessions: work!.ever }, items, pantry: p?.meals ?? 0, ...(await this.closet(sql, member)),
         ledger: last.map((l) => ({ amount: l.amount, why: l.why, at: l.at.getTime() })),
@@ -253,7 +262,8 @@ export class Life {
       const [m] = await sql<{ recipe: string; quality: number; cooks: string[] }>(`update meals set state = 'eaten' where id = $1 and home_id = $2 and state = 'placed' returning recipe, quality, cooks`, [meal, home]);
       if (!m) return refuse('nothing_to_eat');
       const gives = recipeById(m.recipe)!.gives;
-      for (const id of eaters) await this.saveNeeds(sql, this.who(h, id), { ...gives, mood: 3 + 4 * (m.quality - 0.5) });
+      const two = eaters.length === 2 ? TABLE_FOR_TWO : { energy: 0, mood: 0 };
+      for (const id of eaters) await this.saveNeeds(sql, this.who(h, id), { ...gives, energy: (gives.energy ?? 0) + two.energy, mood: 3 + 4 * (m.quality - 0.5) + two.mood });
       if (eaters.length === 2) {
         const actor = m.cooks[0]!, care = await this.careFor(sql, h, 'eat', actor, { together: true, key: `eat:${meal}` });
         await sql('update meals set care_id = $2 where id = $1', [meal, care]);

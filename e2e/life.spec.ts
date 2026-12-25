@@ -74,7 +74,7 @@ test('a new couple works, buys a gift, gives it, cooks, eats, hugs, and finds ev
   await Promise.all([photo(a, '11-cook-a'), photo(b, '12-cook-b')]);
   await expect(a.locator('.cook')).toHaveCount(0, { timeout: 60_000 });
   await Promise.all([walkTo(a, 29.7, 7.8), walkTo(b, 26.1, 7.8)]);
-  await photo(b, '13-dish');
+  await photo(b, '13-dish'); const score = async (p: Page) => (await p.getByTestId('score').textContent())!.match(/Health (\d+).*trust (\d+)/)!.slice(1).map(Number), hungry = [await score(a), await score(b)];
   await pick(a, 'e', [28.6, 7.8, 0.7], 'Put the dish here');
   await pick(a, 'e', [27.9, 7.8, 0.75], 'Eat together');
   await expect(b.getByTestId('asked')).toBeVisible();
@@ -82,6 +82,7 @@ test('a new couple works, buys a gift, gives it, cooks, eats, hugs, and finds ev
   await b.waitForTimeout(3500);
   await Promise.all([photo(a, '14-eat-a'), photo(b, '15-eat-b')]);
   await expect(b.getByRole('dialog', { name: "How was Asha's cooking?" })).toBeVisible({ timeout: 25_000 });
+  for (const [i, p] of [a, b].entries()) { await expect(p.getByTestId('score')).toContainText(/Health \d+ \+[\d.]+, love \d+( \+[\d.]+)?, trust \d+ \+2/); const s = await score(p); expect(s[0]).toBeGreaterThan(hungry[i]![0]!); expect(s[1]).toBe(hungry[i]![1]! + 2); } await photo(a, '15-score');
   await b.getByRole('button', { name: 'I love it' }).click();
   await expect(a.getByText('They loved the meal.')).toBeVisible();
   for (const p of [a, b]) { await p.keyboard.press('x'); await p.waitForTimeout(800); await p.keyboard.press('x'); }

@@ -1,7 +1,7 @@
 import { AVATARS, CODE_LENGTH, normaliseCode } from '@s2t/shared';
 import { useState, type FormEvent } from 'react';
-import { isGuest, isLocal, signIn, signInWithGoogle, signOut } from '../net/account';
-import { arrive, createHome, enter, joinHome } from '../net/session';
+import { earlier, isGuest, isLocal, signIn, signInWithGoogle, signOut, takeBack } from '../net/account';
+import { anotherHome, arrive, createHome, enter, joinHome, leaveAndSignOut } from '../net/session';
 import { set, useStore } from '../store';
 
 export function SignIn() {
@@ -57,6 +57,7 @@ export function Start() {
         <div className="choices">
           <button className="primary" onClick={() => setMode('create')}>Create our home</button>
           <button onClick={() => setMode('join')}>I have a room code</button>
+          {isGuest && earlier().map((k) => <button key={k.key} onClick={() => { takeBack(k); set({ phase: 'checking', error: null }); void arrive(); }}>Back to the home of {k.name}</button>)}
           {!isGuest && <button onClick={() => void signOut().then(() => { set({ phase: 'sign_in', error: null }); })}>Sign out</button>}
           {isGuest && <p className="quiet">One of you creates the home and gets a room code. The other enters it, on any device. Your home stays with this browser, so come back in the same one. To try both people on one computer, open a private window for the second.</p>}
         </div>
@@ -94,12 +95,20 @@ export function Start() {
 }
 
 export function Notice() {
-  const { phase, error } = useStore();
+  const { phase, error, homeOf } = useStore();
   return (
     <main className="start notice">
       {(phase === 'entering' || phase === 'checking') && <p>Opening the door…</p>}
       {phase === 'asking' && <><h1>You are at the door</h1><p>Your partner has been asked to let you in. This page opens by itself.</p></>}
       {phase === 'replaced' && <><h1>You are home in another window</h1><p>The house is open somewhere else with your key.{isGuest && ' To be your partner on this same computer, open this page in a private window.'}</p><button className="primary" onClick={() => void enter()}>Use this window</button></>}
+      {phase === 'left' && (
+        <>
+          <h1>You have left the house</h1>
+          <p>Everything stays as it is, and you are asleep in bed until you come back.</p>
+          <div className="choices"><button className="primary" onClick={() => void enter()}>Go back in</button>{isGuest ? <button onClick={anotherHome}>Open another home</button> : <button onClick={() => void leaveAndSignOut()}>Sign out</button>}</div>
+          {isGuest && <p className="quiet">Another home is for a new start, or for a room code from your partner. The key to the home of {homeOf} stays in this browser.</p>}
+        </>
+      )}
       {phase === 'lost' && <><h1>The connection dropped</h1><p>{error ?? 'Your place in the house is kept.'}</p><button className="primary" onClick={() => void enter()}>Go back in</button></>}
     </main>
   );

@@ -56,7 +56,7 @@ export function Hud() {
       <Note />
       <Ring />
       <Panels />
-      <div key={room ?? 'garden'} className="roomname">{room ? ROOM_INFO[room].name : 'Garden'}</div>
+      <div key={room ?? 'garden'} className="roomname">{room ? ROOM_INFO[room].name : 'Garden'}<small>{s.touch ? 'Tap Map to go somewhere' : <><kbd>M</kbd> map, to go somewhere</>}</small></div>
       <div className="status">
         {s.reconnecting && <p className="warn">Reconnecting…</p>}
         <p data-testid="partner">{s.partner ? `${s.partner.name} is ${s.partner.online ? 'home' : s.partner.asleep ? 'asleep' : 'reconnecting'}` : 'Your partner is not home yet'}</p>
@@ -78,9 +78,10 @@ export function Hud() {
       )}
       {!s.touch && !s.locked && !s.chatOpen && !s.panel && s.ready && <p className="hint">Click to look around</p>}
       {s.help && !s.panel && !s.touch && (
-        <dl className="help">
+        <dl className="help" aria-label="Commands">
+          <dt>M</dt><dd>map: from where to where</dd><dt>L</dt><dd>leave the house</dd>
           <dt>W A S D</dt><dd>walk</dd><dt>Mouse</dt><dd>look</dd><dt>Shift</dt><dd>hurry</dd>
-          <dt>Space</dt><dd>jump, with W run</dd><dt>M</dt><dd>map of the house</dd>
+          <dt>Space</dt><dd>jump, with W run</dd>
           <dt>E</dt><dd>use, hold for more</dd><dt>Q</dt><dd>your partner</dd><dt>X</dt><dd>stop, always</dd>
           <dt>B</dt><dd>your things</dd><dt>T</dt><dd>chat</dd>{s.pet && <><dt>C</dt><dd>tell {s.pet.name}</dd></>}<dt>F</dt><dd>remote control</dd><dt>V</dt><dd>voice chat, mute</dd><dt>H</dt><dd>hide this card</dd>
         </dl>
@@ -169,13 +170,16 @@ function Looking() {
 }
 
 function Life() {
-  const life = useStore((s) => s.life);
+  const life = useStore((s) => s.life), gains = useStore((s) => s.gains);
+  useEffect(() => { if (!gains) return; const t = setTimeout(() => { set({ gains: null }); }, 6000); return () => { clearTimeout(t); }; }, [gains]);
   if (!life) return null;
+  const up = (v = 0) => (v > 0 ? <b className="up"> +{v}</b> : null);
   const need = ([['energy', 'Tired'], ['food', 'Hungry'], ['hygiene', 'Could use a wash']] as const).filter(([k]) => life.needs[k] < 30).map(([, t]) => t);
   return (
     <div className="life">
       <div className="love" role="meter" aria-label="Love" aria-valuenow={Math.round(life.bond)} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${life.bond}%` }} /></div>
       <p><span data-testid="coins">{life.coins}</span> coins, <span data-testid="hearts">{life.hearts}</span> hearts. {LEVELS[life.level]!.name}</p>
+      <p className="score" data-testid="score">Health {Math.round(life.health)}{up(gains?.health)}, love {Math.round(life.bond)}{up(gains?.love)}, trust {life.trust}{up(gains?.trust)}</p>
       {need.length > 0 && <p className="warn">{need.join('. ')}</p>}
     </div>
   );
@@ -247,7 +251,7 @@ function Chat() {
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [chat, chatOpen]);
   const send = (e: FormEvent) => { e.preventDefault(); if (text.trim()) say(text.trim()); setText(''); };
-  if (!chatOpen) return touch ? null : <div className="corner"><button className="mapbutton" onClick={() => { set({ panel: 'map' }); }}>Map <kbd>M</kbd></button><button className="chatbutton" onClick={() => set({ chatOpen: true, unread: 0 })}>{unread ? `${unread} new` : 'Chat'}</button></div>;
+  if (!chatOpen) return touch ? null : <div className="corner"><button className="mapbutton" onClick={() => { set({ panel: 'map' }); }}>Map <kbd>M</kbd></button><button onClick={() => { set({ panel: 'leave' }); }}>Leave <kbd>L</kbd></button><button className="chatbutton" onClick={() => set({ chatOpen: true, unread: 0 })}>{unread ? `${unread} new` : 'Chat'}</button></div>;
   return (
     <section className="chat" aria-label="Chat">
       <header><h2>Just the two of you</h2><button className="tomap" onClick={() => { set({ chatOpen: false, panel: 'map' }); }}>Map</button><button onClick={() => set({ chatOpen: false })} aria-label="Close chat">Close</button></header>

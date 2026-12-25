@@ -1,7 +1,7 @@
 import { CARD_MAX, COATS, ITEMS, ITEM_KINDS, PANTRY, STOVE, LEVELS_OF_TRUST, MAX_RULES, JOBS, LEVELS, itemById, type ItemKind, type PetKind, type Reaction, type TaskView } from '@s2t/shared';
 import { useState } from 'react';
 import { isGuest } from '../net/account';
-import { leaveAndSignOut, wish } from '../net/session';
+import { leaveAndSignOut, leaveHouse, wish } from '../net/session';
 import { set, tell, useStore } from '../store';
 import { live } from '../world';
 import { tap } from '../player/touch';
@@ -27,6 +27,7 @@ export function Panels() {
   if (panel === 'recipes') return <Recipes />;
   if (panel === 'closet') return <Closet />;
   if (panel === 'map') return <Plan />;
+  if (panel === 'leave') return <Leave />;
   if (panel === 'remote') return <Remote />;
   return null;
 }
@@ -148,6 +149,18 @@ function Wrap() {
   );
 }
 
+/** L: out of the front door. */
+function Leave() {
+  const partner = useStore((s) => s.partner);
+  return (
+    <Sheet title="Leave the house?">
+      <p>Everything stays as it is. {partner ? `${partner.name} will see you asleep in bed` : 'You will be asleep in bed'} until you come back.</p>
+      <div className="choices"><button className="primary" onClick={() => void leaveHouse()}>Leave</button><button onClick={close}>Stay</button></div>
+    </Sheet>
+  );
+}
+
+const NEEDS = [['food', 'Food'], ['energy', 'Energy'], ['hygiene', 'Freshness'], ['fitness', 'Fitness']] as const;
 const WHY: Record<string, string> = { start: 'To begin with', work: 'Work', together: 'Time together', home: 'Rent and power', neglect: 'Time apart', tailor: 'The tailor', ration: 'Ingredients' };
 function Bag() {
   const { life, partner, rainy } = useStore();
@@ -160,6 +173,9 @@ function Bag() {
         <div><h3>Your things</h3>{life.items.length ? <ul className="plain">{life.items.map((i) => <li key={i.id}>{itemById(i.item)?.name}{i.state === 'wrapped' && ' (wrapped)'}{i.state === 'placed' && ' (in the house)'}</li>)}</ul> : <p className="quiet">Nothing yet. The shop is in the inventory room.</p>}<h3>Pantry</h3><p>{life.pantry ? `${life.pantry} ${life.pantry === 1 ? 'meal' : 'meals'} on the shelves.` : 'Empty.'} <span className="quiet">A refill in the inventory room is {PANTRY.price} coins for {PANTRY.meals} meals.</span></p></div>
         <div><h3>Your coins</h3><ul className="plain money">{life.ledger.map((l, i) => <li key={i}><span>{WHY[l.why] ?? l.why[0]!.toUpperCase() + l.why.slice(1)}</span><b>{l.amount > 0 ? `+${l.amount}` : l.amount}</b></li>)}</ul></div>
         <div>
+          <h3>Your health, {Math.round(life.health)} of 100</h3>
+          <ul className="plain needs">{NEEDS.map(([k, label]) => <li key={k}><span>{label}</span><i role="meter" aria-label={label} aria-valuenow={Math.round(life.needs[k])} aria-valuemin={0} aria-valuemax={100}><u style={{ width: `${life.needs[k]}%` }} /></i></li>)}</ul>
+          <p className="quiet">A good meal and every kind of training help. They bring love and trust too, and the most of it when you cook, eat and train together.</p>
           <h3>How are you, really?</h3>
           <p className="quiet">{partner?.name ?? 'Your partner'} can see this, and comfort you when it is a rough day.</p>
           <div className="choices">{([['rough', 'A rough day'], ['fine', 'Fine'], ['good', 'Good']] as const).map(([mood, label]) => <button key={mood} onClick={() => { wish('mood', { mood }); close(); }}>{label}</button>)}</div>
@@ -168,7 +184,7 @@ function Bag() {
           <h3>Sound</h3>
           <Volume />
           <h3>Leaving</h3>
-          {isGuest ? <p className="quiet">Just close the page. This browser keeps your key, and your partner sees you asleep in bed.</p> : <button onClick={() => void leaveAndSignOut()}>Sign out</button>}
+          <div className="choices"><button onClick={() => { set({ panel: 'leave' }); }}>Leave the house</button>{!isGuest && <button onClick={() => void leaveAndSignOut()}>Sign out</button>}</div>
         </div>
       </div>
     </Sheet>

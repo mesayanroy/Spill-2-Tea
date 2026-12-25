@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { BOND_START, COINS_START, DAILY_COST, bondGain, daysBetween, heartsFor, houseDay, levelFor, neglectBond, neglectCoins, neglectHearts, pairCoins, pay, promotion, reactionEffect, withinDay } from '../src/life/economy';
-import { NEEDS_START, health, liveThrough, walkFactor } from '../src/life/health';
+import { CARE, TRUST_PER_DAY, trustFor, BOND_START, COINS_START, DAILY_COST, bondGain, daysBetween, heartsFor, houseDay, levelFor, neglectBond, neglectCoins, neglectHearts, pairCoins, pay, promotion, reactionEffect, withinDay } from '../src/life/economy';
+import { NEEDS_START, SIDE_BY_SIDE, TRAINS, change, health, liveThrough, walkFactor, type NeedsChange } from '../src/life/health';
+import { DOINGS } from '../src/objects/doings';
 
 /** The batch model of SPEC section 11: actions, neglect, work, costs, one step per day. */
 function live(days: number, active: (day: number) => boolean) {
@@ -62,6 +63,21 @@ describe('health', () => {
     expect(n.energy).toBe(70); expect(n.food).toBe(60); expect(n.hygiene).toBe(77);
     expect(health({ energy: 100, food: 100, hygiene: 100, fitness: 100, mood: 0 })).toBe(100);
     expect(liveThrough(NEEDS_START, 0.5, 80).mood).toBeCloseTo(75, 0);
+  });
+  it('training always leaves a person healthier, however tired or fit they are, alone or together', () => {
+    for (const d of Object.values(DOINGS)) {
+      const by: NeedsChange = d.needs; if ((by.fitness ?? 0) < TRAINS) continue;
+      for (const n of [NEEDS_START, { ...NEEDS_START, fitness: 96 }, { energy: 12, food: 20, hygiene: 9, fitness: 0, mood: 30 }]) {
+        const alone = health(change(n, by)) - health(n), two = health(change(n, { ...by, fitness: by.fitness! * SIDE_BY_SIDE })) - health(n);
+        expect(alone, d.label).toBeGreaterThan(0.4); expect(two, d.label).toBeGreaterThanOrEqual(alone);
+      }
+      const full = { ...NEEDS_START, fitness: 100 }; expect(health(change(full, by)), d.label).toBeGreaterThanOrEqual(health(full));
+    }
+    expect(change(NEEDS_START, { energy: -15 }).energy, 'only training is eased').toBe(65);
+  });
+  it('trust comes in whole points, most for cooking together, and has a daily limit', () => {
+    expect([trustFor(CARE.cook.base), trustFor(CARE.eat.base), trustFor(CARE.sport.base), trustFor(CARE.kiss.base), trustFor(CARE.train.base)]).toEqual([3, 2, 2, 1, 1]);
+    expect(trustFor(2.5, TRUST_PER_DAY - 1)).toBe(1); expect(trustFor(2.5, TRUST_PER_DAY)).toBe(0);
   });
   it('two short stretches equal one long one, roughly', () => {
     const a = liveThrough(liveThrough(NEEDS_START, 0.5, 50), 0.5, 50), b = liveThrough(NEEDS_START, 1, 50);

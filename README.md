@@ -14,7 +14,8 @@ One house. Two cities. A first-person 3D home for two people who live apart.
 | Walk, hurry | `W` `A` `S` `D`, `Shift` | Left thumb, push further to hurry |
 | Run | `W` and `Space` held together | Run, while the left thumb pushes forward |
 | Jump | `Space` | Jump |
-| Map of the house | `M` | Map |
+| Map: from where to where, and arrows to get there | `M` | Map |
+| Leave the house, and come back later | `L` | The open door at the top left |
 | Remote control, in the living room and the ball room | `F` | Remote |
 | Look | Mouse | Right thumb, or tap a thing |
 | Use something | `E`, hold for more | The yellow button, hold for more |

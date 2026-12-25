@@ -3,7 +3,7 @@ import { couple, fill, inside, open, signIn } from './helpers';
 
 test('chat reaches both, can be deleted by its author only, and survives a reload', async ({ browser }) => {
   const { a, b } = await couple(browser);
-  for (const p of [a, b]) await p.getByRole('button', { name: 'Chat' }).click();
+  for (const p of [a, b]) await p.getByRole('button', { name: 'Chat', exact: true }).click();
   await a.getByLabel('Message').fill('chai is ready');
   await a.getByRole('button', { name: 'Send' }).click();
   await expect(b.getByTestId('chat')).toContainText('chai is ready');

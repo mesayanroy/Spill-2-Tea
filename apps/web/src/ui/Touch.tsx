@@ -90,6 +90,7 @@ export function Touch() {
         <Key code="KeyT" name="Chat">{unread ? `${unread} new` : 'Chat'}</Key>
         <Key code="KeyM" name="Map" />
         {pet && <Key code="KeyC" name={`Talk to ${pet.name}`}>{pet.name}</Key>}
+        <Key code="KeyL" name="Leave the house"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden><path d="M13 4H5v16h8M10 12h10M16 8l4 4-4 4" fill="none" stroke="currentColor" strokeWidth="2.2" /></svg></Key>
         {!full && canFill() && <button type="button" className="key" onClick={() => void fillScreen()} aria-label="Full screen"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" fill="none" stroke="currentColor" strokeWidth="2.4" /></svg></button>}
       </div>
       <div className="keys right">
@@ -104,7 +105,7 @@ export function Touch() {
       </div>
       {help && (
         <div className="thumbs" role="dialog" aria-label="How to play">
-          <p><b>Left thumb</b> walks. Push further to hurry, or press <b>Run</b>.</p><p><b>Right thumb</b> looks around. Tap a thing to look at it. <b>Map</b> shows the way.</p><p>The button on the right does what it says. <b>Hold</b> it for more.</p>
+          <p><b>Left thumb</b> walks. Push further to hurry, or press <b>Run</b>.</p><p><b>Right thumb</b> looks around. Tap a thing to look at it. <b>Map</b> shows the way from any place to any other. The open door beside it leaves the house.</p><p>The button on the right does what it says. <b>Hold</b> it for more.</p>
           <p className="choices"><button type="button" className="primary" onClick={() => { set({ help: false }); }}>Got it</button>{!full && canFill() && <button type="button" onClick={() => { set({ help: false }); void fillScreen(); }}>Play full screen</button>}</p>
         </div>
       )}

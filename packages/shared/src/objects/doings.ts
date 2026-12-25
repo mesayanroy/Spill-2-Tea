@@ -17,8 +17,8 @@ type Of = {
   /** The version for two: both take a place at the same object. */
   together?: { label: string; ask: string; care: CareId };
 };
-/** One session: tired, hungry for air, and better for it. */
-const GYM: NeedsChange = { fitness: 6, energy: -15, hygiene: -10, mood: 4 };
+/** One session: tired, hungry for air, and better for it. Health goes up, see `change`. */
+const GYM: NeedsChange = { fitness: 12, energy: -15, hygiene: -10, mood: 4 };
 /** Things one does for a moment at some object. Adding one is a line here and its name on an object. */
 export const DOINGS = {
   wash_hands: { label: 'Wash your hands', seconds: 6, needs: { hygiene: 6 }, hands: 'rub' },
@@ -32,7 +32,7 @@ export const DOINGS = {
   sit_quietly: { label: 'Sit quietly', seconds: 14, needs: { mood: 9, energy: 4 }, hands: 'rest', together: { label: 'Sit quietly together', ask: '{name} would like to sit in silence with you', care: 'quiet' } },
   play_piano: { label: 'Play the piano', seconds: 16, needs: { mood: 9 }, hands: 'keys', },
   paint_picture: { label: 'Paint for a while', seconds: 16, needs: { mood: 9 }, hands: 'paint' },
-  stretch: { label: 'Stretch', seconds: 14, needs: { fitness: 3, energy: 3, mood: 3 }, hands: 'stretch', together: { label: 'Stretch together', ask: '{name} rolled out a second mat', care: 'sport' } },
+  stretch: { label: 'Stretch', seconds: 14, needs: { fitness: 6, energy: 3, mood: 3 }, hands: 'stretch', together: { label: 'Stretch together', ask: '{name} rolled out a second mat', care: 'sport' } },
   water_plants: { label: 'Water the plants', seconds: 7, needs: { mood: 4 }, hands: 'pour' },
   stargaze: { label: 'Look through the telescope', seconds: 12, needs: { mood: 7 }, hands: 'look', together: { label: 'Stargaze together', ask: '{name} found something in the sky', care: 'watch' } },
   swing: { label: 'Swing a little', seconds: 14, needs: { mood: 6 }, hands: 'rest', together: { label: 'Share the swing', ask: '{name} made room on the swing', care: 'quiet' } },
@@ -58,10 +58,10 @@ export const DOINGS = {
   cycle: { label: 'Ride the bike', seconds: 18, needs: GYM, hands: 'cycle', together: { label: 'Ride side by side', ask: '{name} is on a bike, and the one next to it is free', care: 'sport' } },
   row: { label: 'Row for a while', seconds: 18, rep: 2.8, needs: GYM, hands: 'row' },
   box: { label: 'Hit the punching bag', seconds: 18, needs: GYM, hands: 'box', together: { label: 'Box, with one holding the bag', ask: '{name} put the gloves on and asks you to hold the bag', care: 'sport' } },
-  barre: { label: 'Practise at the barre', seconds: 14, rep: 3.2, needs: { fitness: 4, energy: -4, mood: 5 }, hands: 'barre', together: { label: 'Practise at the barre together', ask: '{name} made room at the barre', care: 'sport' } },
+  barre: { label: 'Practise at the barre', seconds: 14, rep: 3.2, needs: { fitness: 8, energy: -4, mood: 5 }, hands: 'barre', together: { label: 'Practise at the barre together', ask: '{name} made room at the barre', care: 'sport' } },
   drink_water: { label: 'Drink some water', seconds: 5, needs: { energy: 3, mood: 1 }, hands: 'sip' },
   play_guitar: { label: 'Play the guitar', seconds: 16, needs: { mood: 9 }, hands: 'strum' },
-  juggle: { label: 'Keep the ball up', seconds: 16, needs: { fitness: 4, energy: -4, mood: 6 }, hands: 'juggle', together: { label: 'Keep the ball up together', ask: '{name} flicks the football up to you', care: 'sport' } },
+  juggle: { label: 'Keep the ball up', seconds: 16, needs: { fitness: 8, energy: -4, mood: 6 }, hands: 'juggle', together: { label: 'Keep the ball up together', ask: '{name} flicks the football up to you', care: 'sport' } },
   pull_down: { label: 'Pull the cable down', seconds: 18, rep: 2.6, needs: GYM, hands: 'pull' },
 } as const satisfies Record<string, Of>;
 export type DoingId = keyof typeof DOINGS;

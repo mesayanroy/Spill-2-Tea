@@ -25,6 +25,8 @@ export const CARE = {
   watch: { base: 1.5, label: 'Watched together', paired: true },
   pet: { base: 1.5, label: 'Looked after the pet together', paired: true },
   sport: { base: 1.5, label: 'Moved together', paired: true },
+  /** Alone. It is good for the one who does it, so it does not stand in for caring about the other. */
+  train: { base: 0.3, label: 'Trained' },
   eat: { base: 1.5, label: 'Ate together', paired: true },
   dance: { base: 1.5, label: 'Danced', paired: true },
   gift: { base: 1.5, label: 'Gave a gift' },
@@ -47,6 +49,9 @@ export function bondGain(a: { base: number; together: boolean; repeats: number; 
 export const withinDay = (gain: number, gainedToday: number, limit = BOND_PER_DAY): number => clamp(gain, 0, Math.max(0, limit - gainedToday));
 
 export const heartsFor = (base: number): number => Math.round(10 * base);
+/** Trust grows in whole points with everything two people do, and never falls. Cooking together brings the most. */
+export const TRUST_PER_DAY = 30;
+export const trustFor = (base: number, today = 0): number => clamp(Math.max(1, Math.round(base)), 0, Math.max(0, TRUST_PER_DAY - today));
 export const pairCoins = (base: number): number => Math.round(6 * base);
 
 export type Reaction = 'loved' | 'nice' | 'not_for_me';

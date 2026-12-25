@@ -358,7 +358,7 @@ describe.concurrent('a home for two, over the network', () => {
     await until(() => !g.kind && !a.me.busy && !b.me.seat, 'the end for both');
     a.send('hello'); await wait(150); expect(b.life.hearts, 'far too short to count').toBe(hearts);
   }, 20_000);
-  it('counts five free throws alone, and gives nothing for them but a good feeling', async () => {
+  it('counts five free throws alone, and gives no coins for them, only health and a little trust', async () => {
     const { a, b } = await couple(), g = a.room.state.game, before = a.life;
     put('indoor_games', a); a.send('use', { object: 'court', verb: 'one_on_one' }); await wait(100); expect(g.kind, 'one-on-one needs two').toBe('');
     a.send('use', { object: 'court', verb: 'free_throws' }); await until(() => g.kind, 'the start');
@@ -371,7 +371,7 @@ describe.concurrent('a home for two, over the network', () => {
     await until(() => g.over, 'the final score'); expect([g.sa, g.na]).toEqual([4, 5]);
     a.send('stop'); await until(() => !g.kind && !a.me.seat, 'the end');
     await until(() => a.life.needs.fitness > before.needs.fitness, 'a little fitter');
-    expect([a.life.coins, a.life.hearts, a.life.needs.energy < before.needs.energy]).toEqual([before.coins, before.hearts, true]);
+    expect([a.life.coins, a.life.hearts, a.life.trust, a.life.needs.energy < before.needs.energy, a.life.health > before.health]).toEqual([before.coins, before.hearts + 3, before.trust + 1, true, true]);
 
   }, 40_000);
   it('cooks together, carries the dish, eats, and washes up', async () => {

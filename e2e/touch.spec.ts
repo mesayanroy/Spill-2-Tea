@@ -58,6 +58,7 @@ test('a phone walks, looks, talks, buys and hugs with its thumbs, together with 
   expect(sheet.y).toBeGreaterThanOrEqual(0); expect(sheet.y + sheet.height).toBeLessThanOrEqual(PHONE.viewport!.height);
   const [rx, ry] = await centre(plan.locator('[data-room=living_room] rect').first()); await a.touchscreen.tap(rx, ry + 12);
   await expect(plan.locator('.beside b')).toHaveText('Living room'); await photo(a, 't-map');
+  await a.getByLabel('From where').selectOption('Studio'); await expect(plan.locator('.beside')).toContainText('from Studio'); await photo(a, 't-trip'); await a.getByLabel('From where').selectOption('');
   await plan.getByRole('button', { name: 'Show me the way' }).tap(); await expect(a.getByTestId('way')).toContainText('Living room'); await fits(a); await photo(a, 't-way');
   await a.getByTestId('way').getByRole('button').tap(); await expect(a.getByTestId('way')).toHaveCount(0);
 

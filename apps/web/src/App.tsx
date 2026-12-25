@@ -63,7 +63,7 @@ export function App() {
       )}
       {(phase === 'sign_in' || phase === 'link_sent') && <SignIn />}
       {phase === 'start' && <Start />}
-      {['checking', 'entering', 'asking', 'replaced', 'lost'].includes(phase) && <Notice />}
+      {['checking', 'entering', 'asking', 'replaced', 'lost', 'left'].includes(phase) && <Notice />}
     </>
   );
 }

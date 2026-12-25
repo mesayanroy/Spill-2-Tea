@@ -3,7 +3,7 @@ import { schema, t, type SchemaType } from '@colyseus/schema';
 import {
   ASK_RANGE, ASK_SECONDS, CODE_REPLACED, ChatMsg, EXIT_SEC, HURRY_SPEED, LOW_MOOD, MOODS, MoveMsg, OBJECTS, PAIRS, POSES, REACH, RECIPES, STOVE, DRIVE, HANG, itemById, misplaced, spotPrint, RECONNECT_SECONDS, NAP_SECONDS, VERBS, Wish,
   COATS, DOINGS, GAMES, rainsAt, SCORES, WIND_UP, flightOf, isGame, standOf, type GameId, type GameView, type ShootMsg, MAX_RULES, doing, freeNear, isPair, parse, mealQuality, moveAllowed, objectById, reach, roleSpot, roomAt, spotOf, standingPlace, toHouse,
-  type Meet, SETS, SET_IDS, SPEECH_MAX, SignalMsg, heightAllowed, setOf, stationOf, type SetId,
+  TRAINS, type Meet, SETS, SET_IDS, SPEECH_MAX, SignalMsg, heightAllowed, setOf, stationOf, type SetId,
   type Asked, type ChatLine, type DoingId, type Doorstep, type FloorSpot, type HouseObject, type NoteRead, type PairId, type ThingKind, type PairView, type Placed, type Event as PetEvent, type PetCard, type PetNeeds, type PetSays, type VerbId, type WishName, type WishOf,
 } from '@s2t/shared';
 import { randomUUID } from 'node:crypto';
@@ -306,7 +306,7 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
         this.alone(p, o.id, verb, d.seconds, async () => { const cake = await HomeRoom.life.cooked(this.homeId, 'lemon_cake', [me], 1.1, randomUUID()); this.putThing(cake, { kind: 'dish', what: 'lemon_cake', place: '', by: me, to: '', dirty: false }); if (p.carry) await this.lay(cake, 'counter_mid'); else p.carry = cake; });
         return;
       }
-      this.alone(p, o.id, verb, d.seconds, async () => { await HomeRoom.life.feel(this.homeId, me, d.needs);
+      this.alone(p, o.id, verb, d.seconds, async () => { await ((d.needs.fitness ?? 0) >= TRAINS ? HomeRoom.life.train(this.homeId, me, d.needs) : HomeRoom.life.feel(this.homeId, me, d.needs));
         if (verb === 'paint_picture') { const x = await HomeRoom.life.painted(this.homeId, me); if (x) { this.putThing(x.id, { kind: 'item', what: x.item, place: '', by: me, to: '', dirty: false }); if (p.carry) { this.state.things.delete(x.id); await HomeRoom.life.store(this.homeId, x.id); } else p.carry = x.id; } }
         if (d.pet) { await this.tend(d.pet); if (d.pet.food) this.brain?.obey([{ do: 'eat', times: 1 }], me); } });
       return;
@@ -617,8 +617,8 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
     for (const x of this.gameTimers.splice(0)) x.clear();
     for (const id of [a, b]) { const p = this.state.players.get(id); if (!p) continue; p.seat = ''; p.busy = ''; this.putAt(id, p, freeNear({ x: p.x, z: p.z })); }
     Object.assign(g, { kind: '', a: '', b: '', turn: '', shotAt: 0, result: '', over: 0 });
-    const good = b ? Math.min(na, nb) >= 3 : na >= 3, needs = { fitness: 3, energy: -5, mood: 5 };
-    if (good) void (b ? HomeRoom.life.care(this.homeId, 'sport', a, { together: true, key: randomUUID(), needs }) : HomeRoom.life.feel(this.homeId, a, needs)).then(() => this.tellAll()).catch((e: Error) => { console.error('a game could not be counted:', e.message); });
+    const good = b ? Math.min(na, nb) >= 3 : na >= 3, needs = { fitness: 6, energy: -5, mood: 5 };
+    if (good) void (b ? HomeRoom.life.care(this.homeId, 'sport', a, { together: true, key: randomUUID(), needs }) : HomeRoom.life.train(this.homeId, a, needs)).then(() => this.tellAll()).catch((e: Error) => { console.error('a game could not be counted:', e.message); });
   }
 
   // ---- The pet ----------------------------------------------------------------------------------------------------

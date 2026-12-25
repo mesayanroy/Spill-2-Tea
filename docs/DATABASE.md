@@ -22,7 +22,7 @@ What that means for players:
 3. For the **website** set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` to the same values, remove `VITE_GUESTS`, and build it again.
 4. In Supabase, Authentication, URL configuration: add the address of the website.
 
-The server creates every table by itself on its first start, by running `apps/server/migrations/001` to `007` in order. It remembers which ones ran, so later starts only add what is new. Never edit a migration that has run. Add the next number instead.
+The server creates every table by itself on its first start, by running `apps/server/migrations/001` to `008` in order. It remembers which ones ran, so later starts only add what is new. Never edit a migration that has run. Add the next number instead.
 
 Homes made as a guest stay in the old database and do not move over.
 
@@ -38,7 +38,7 @@ Every row belongs to one home, except the profile of a person.
 | `home_members` | Who lives where. Two seats per home, so a third member is impossible |
 | `invites`, `join_requests` | Room codes, and who is standing at the door |
 | `wallets`, `ledger` | Coins and hearts, and every coin that came or went |
-| `bond_state`, `care_events` | Love between the two, and what they did for each other |
+| `bond_state`, `care_events` | Love and trust between the two, and what they did for each other |
 | `health_state` | Energy, food, hygiene, fitness and mood |
 | `owned_items`, `gifts` | Things bought, where they stand, and what was wrapped for whom |
 | `meals`, `pantry` | What was cooked, and how many meals the shelves still hold |

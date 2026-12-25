@@ -82,6 +82,65 @@ test('two people on two devices share a home on the published site', async ({ br
   const was = await coins(a); await a.reload(); await inside(a); await expect(a.getByTestId('partner')).toHaveText('Ben is home'); await expect.poll(() => coins(a)).toBe(was);
 });
 
+test('the plan, the remote, running, jumping and a voice chat on the published site', async ({ browser }) => {
+  test.setTimeout(420_000);
+  type Hooks = { live: { on: Map<string, boolean>; tuned: Map<string, string>; body: Record<string, { air: number } | null>; me: { speed: number }; partner: { speed: number } | null }; sound: { steps: Record<string, number>; bands: Record<string, { playing: unknown }>; state: () => string }; way: { force: string; now: string } };
+  const ask = <T>(p: Page, f: (s: Hooks) => T): Promise<T> => p.evaluate(`(${f.toString()})(window.s2t)`);
+  /** The highest a number gets in the next moments. */
+  const top = (p: Page, f: (s: Hooks) => number, ms: number): Promise<number> => p.evaluate(`new Promise((done) => { const f = ${f.toString()}, end = performance.now() + ${ms}; let m = 0; const go = () => { m = Math.max(m, f(window.s2t)); if (performance.now() < end) requestAnimationFrame(go); else done(m); }; go(); })`);
+  const a = await open(browser), b = await open(browser, 'lite', undefined, { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+  await fill(a, 'Asha', 'Female_Adult_08'); await inside(a);
+  await fill(b, 'Ben', 'Male_Adult_08', (await a.getByTestId('code').textContent())!); await a.getByRole('button', { name: 'Let them in' }).click(); await inside(b);
+  await expect(b.getByTestId('partner')).toHaveText('Asha is home');
+
+  // Ben puts a pin on the living room, and the way there is shown. Asha is asked to come.
+  await b.getByRole('button', { name: 'Map', exact: true }).tap(); const box = (await b.getByTestId('plan').locator('[data-room=living_room] rect').first().boundingBox())!;
+  await b.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2); await expect(b.getByTestId('plan').locator('.beside b')).toHaveText('Living room'); await photo(b, 'live-10-map');
+  await b.getByRole('button', { name: 'Ask Asha to come there' }).tap(); await a.getByTestId('meet').getByRole('button', { name: 'Show me the way' }).click(); await expect(a.getByTestId('way')).toContainText('Living room'); await photo(a, 'live-11-way');
+
+  // From one place to another, chosen by name.
+  await a.keyboard.press('m'); const plan = a.getByRole('dialog', { name: 'House plan' }); await plan.getByLabel('From where').selectOption('Main kitchen'); await plan.getByLabel('To where').selectOption('Gym');
+  await expect(plan.locator('.beside')).toContainText(/Gym\s*\d+ m from Main kitchen/); await photo(a, 'live-13-trip'); await plan.getByRole('button', { name: 'Take the pin away' }).click(); await a.keyboard.press('m');
+
+  // Running and jumping, seen on the other device. Steps are heard on both.
+  await Promise.all([walkTo(a, 31, 5.9), walkTo(b, 21.9, 8.4)]); await face(a, 17, 5.9, 1.5);
+  const run = [top(a, (s) => s.live.me.speed, 2200), top(b, (s) => s.live.partner?.speed ?? 0, 2700)]; await a.keyboard.down('w'); await a.keyboard.down('Space'); await a.waitForTimeout(1300); await a.keyboard.up('Space'); await a.keyboard.up('w');
+  for (const v of await Promise.all(run)) expect(v).toBeGreaterThan(2.7);
+  const hop = [top(a, (s) => s.live.body.me?.air ?? 0, 1500), top(b, (s) => s.live.body.partner?.air ?? 0, 2000)]; await a.keyboard.press('Space'); for (const v of await Promise.all(hop)) expect(v).toBeGreaterThan(0.2);
+  expect(await ask(b, (s) => s.sound.steps.me!)).toBeGreaterThan(5); expect(await ask(b, (s) => s.sound.steps.partner!)).toBeGreaterThan(5);
+
+  // One television for both.
+  await walkTo(a, 21, 8.5); await a.keyboard.press('f'); await a.getByRole('button', { name: /Old love songs/ }).click();
+  await expect.poll(() => ask(b, (s) => (s.live.on.get('tv') ? s.live.tuned.get('tv') : ''))).toBe('songs');
+  for (const p of [a, b]) { expect(await ask(p, (s) => s.sound.state())).toBe('running'); await expect.poll(() => ask(p, (s) => !!s.sound.bands.tv!.playing)).toBe(true); }
+  await photo(a, 'live-12-remote'); await a.keyboard.press('f');
+
+  // Voice, as two browsers would arrange it, and then only by way of the house server.
+  for (const force of ['', 'server']) {
+    for (const p of [a, b]) await p.evaluate((f) => { (window as unknown as { s2t: Hooks }).s2t.way.force = f; }, force);
+    await a.getByTestId('voice').click(); await expect(b.getByTestId('voice')).toHaveText('Asha is in the voice chat. Join'); await b.getByTestId('voice').tap();
+    for (const p of [a, b]) { await expect(p.getByTestId('voice')).toHaveText('Mic on', { timeout: 25_000 }); await expect.poll(async () => (await snap(p)).talk, { intervals: [50], timeout: 25_000 }).toBeGreaterThan(0.02); }
+    console.log(`voice went ${await ask(a, (s) => s.way.now)}`);
+    for (const p of [a, b]) await p.getByRole('button', { name: 'Leave the voice chat' }).click(); await expect(a.getByTestId('voice')).toHaveText('Join voice chat');
+  }
+
+  // What was chosen is still on after coming back.
+  await b.reload(); await inside(b); await expect.poll(() => ask(b, (s) => (s.live.on.get('tv') ? s.live.tuned.get('tv') : ''))).toBe('songs');
+
+  // Training is good for health, love and trust.
+  const score = async (p: Page) => (await p.getByTestId('score').textContent())!.match(/Health (\d+).*love (\d+).*trust (\d+)/)!.slice(1).map(Number), was = [await score(a), await score(b)], bar = objectById('deadlift_bar')!;
+  await Promise.all([walkTo(a, bar.at[0], bar.at[2] - 1.6), walkTo(b, bar.at[0] + 1.6, bar.at[2] - 1.6)]);
+  await pick(a, 'e', [bar.at[0], bar.at[2], 0.4], DOINGS.deadlift.together.label); await b.getByRole('button', { name: /^Yes/ }).tap(); await together(a);
+  for (const [i, p] of [a, b].entries()) { await expect(p.getByTestId('score')).toContainText(/Health \d+ \+[\d.]+, love \d+ \+[\d.]+, trust \d+ \+2/, { timeout: 40_000 }); const now = await score(p); expect(now[0]).toBeGreaterThan(was[i]![0]!); expect(now[2]).toBe(was[i]![2]! + 2); }
+  await photo(a, 'live-14-score'); await a.keyboard.press('x'); await Promise.all([free(a), free(b)]);
+
+  // Out of the front door, a look at another home, and back to this one.
+  await b.getByRole('button', { name: 'Leave the house' }).tap(); await photo(b, 'live-15-leave'); await b.getByRole('button', { name: 'Leave', exact: true }).tap();
+  await expect(b.getByRole('heading', { name: 'You have left the house' })).toBeVisible(); await expect(a.getByTestId('partner')).toHaveText('Ben is asleep'); await photo(b, 'live-16-left');
+  await b.getByRole('button', { name: 'Open another home' }).tap(); await expect(b.getByRole('button', { name: 'I have a room code' })).toBeVisible(); await photo(b, 'live-17-another');
+  await b.getByRole('button', { name: 'Back to the home of Ben and Asha' }).tap(); await inside(b); await expect(b.getByTestId('partner')).toHaveText('Asha is home'); await expect(a.getByTestId('partner')).toHaveText('Ben is home');
+});
+
 test('the house server falls asleep in the middle of a visit, and both are back by themselves', async ({ browser }) => {
   test.skip(!process.env.STOP, 'STOP is the command that puts the server to sleep');
   test.setTimeout(300_000);

@@ -10,9 +10,19 @@ const JUMP = 15; // two corners this far apart belong to the stairs, where one l
 let from: Point = { x: 0, z: 0 }, aim: Point = { x: 0, z: 0 }, asked = 0;
 
 export const placeName = (x: number, z: number): string => { const r = roomAt(x, z); return r ? ROOM_INFO[r].name : 'Garden'; };
-export function setGoal(goal: Goal | null): void { guide.path = []; guide.left = 0; asked = 0; set({ goal }); }
+const afresh = () => { guide.path = []; guide.left = 0; asked = 0; };
+/** `keep` leaves the chosen beginning of the way as it is. */
+export function setGoal(goal: Goal | null, keep = false): void { afresh(); set((s) => ({ goal, start: keep && goal ? s.start : null })); }
+/** The way may begin somewhere else. Then the arrows lead there first. */
+export function setStart(start: Goal | null): void { afresh(); set({ start }); }
+/** Straight stretches, cut where the stairs take one level into the other, and how many metres they are together. */
+export function stretches(way: Point[]): { lines: Point[][]; metres: number } {
+  const lines: Point[][] = [[]]; let metres = 0;
+  way.forEach((p, i) => { const d = i ? far(way[i - 1]!, p) : 0; if (d >= JUMP) lines.push([]); else metres += d; lines.at(-1)!.push(p); });
+  return { lines, metres };
+}
 /** A pin where somebody pointed, or the nearest place to stand. */
-export function pin(x: number, z: number): boolean { if (!roomAt(x, z)) return false; const p = freeNear({ x, z }); setGoal({ ...p, name: placeName(p.x, p.z) }); return true; }
+export function pin(x: number, z: number): boolean { if (!roomAt(x, z)) return false; const p = freeNear({ x, z }); setGoal({ ...p, name: placeName(p.x, p.z) }, true); return true; }
 
 const far = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
 function offPath(p: Point): number {
@@ -23,9 +33,10 @@ function offPath(p: Point): number {
 }
 /** Keeps the way up to date. Called every frame, and does next to nothing in most of them. */
 export function follow(now: number): void {
-  const { goal } = get(), me = live.me;
+  const { goal, start, panel } = get(), me = live.me;
   if (!goal) return;
-  const to = goal.partner ? live.partner : goal;
+  if (start && !panel && placeName(me.x, me.z) === start.name) { setStart(null); tell(`This is ${start.name}. Now follow the arrows to ${goal.name}.`); return; }
+  const to = start ?? (goal.partner ? live.partner : goal);
   if (!to) { setGoal(null); return; }
   if (live.seat.me || live.pair) return;
   while (guide.path.length > 1 && (far(me, guide.path[0]!) < 0.45 || far(me, guide.path[1]!) < 1)) from = guide.path.shift()!;
@@ -39,5 +50,5 @@ export function follow(now: number): void {
   ahead ??= at;
   guide.left = left;
   const off = Math.atan2(ahead.x - me.x, ahead.z - me.z) - me.look; guide.turn = Math.atan2(Math.sin(off), Math.cos(off));
-  if (left < (goal.partner ? 1.5 : 0.8)) { setGoal(null); play(sfx('arrive'), { gain: 0.12 }); tell(goal.partner ? `You found ${goal.name}.` : `You are there: ${goal.name}.`); }
+  if (!start && left < (goal.partner ? 1.5 : 0.8)) { setGoal(null); play(sfx('arrive'), { gain: 0.12 }); tell(goal.partner ? `You found ${goal.name}.` : `You are there: ${goal.name}.`); }
 }

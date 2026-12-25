@@ -63,4 +63,11 @@ export async function signOut(): Promise<void> {
   await api('sign-out').catch(() => {});
   if (isLocal) localStorage.removeItem(LOCAL); else await (await supabase()).auth.signOut();
 }
+/** Keys to homes that this browser has walked out of. They stay here, so that there is a way back. */
+const EARLIER = 's2t.earlier';
+export type Kept = { key: string; name: string };
+export const earlier = (): Kept[] => { try { return JSON.parse(localStorage.getItem(EARLIER) ?? '[]') as Kept[]; } catch { return []; } };
+const keep = (list: Kept[]) => { localStorage.setItem(EARLIER, JSON.stringify(list.slice(0, 5))); };
+export function putAway(name: string): void { const key = localStorage.getItem(LOCAL); if (key) keep([{ key, name }, ...earlier().filter((k) => k.key !== key)]); localStorage.removeItem(LOCAL); }
+export function takeBack(k: Kept): void { localStorage.setItem(LOCAL, k.key); keep(earlier().filter((x) => x.key !== k.key)); }
 export const forget = (): void => { localStorage.removeItem(LOCAL); };

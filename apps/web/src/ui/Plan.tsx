@@ -1,7 +1,7 @@
-import { HOUSE_SIZE, LOWER, OPEN_ROOMS, ROOMS, ROOM_IDS, ROOM_INFO, SOLID_OBJECTS, WALLS, footprint, roomCentre, solidSpans, standingPlace, type RoomId } from '@s2t/shared';
-import { memo, useEffect, useRef, useState, type MouseEvent } from 'react';
+import { findPath, type Point, HOUSE_SIZE, LOWER, OPEN_ROOMS, ROOMS, ROOM_IDS, ROOM_INFO, SOLID_OBJECTS, WALLS, footprint, roomCentre, solidSpans, standingPlace, type RoomId } from '@s2t/shared';
+import { memo, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { wish } from '../net/session';
-import { guide, pin, placeName, setGoal } from '../player/guide';
+import { guide, pin, placeName, setGoal, setStart, stretches } from '../player/guide';
 import { set, tell, useStore } from '../store';
 import { live } from '../world';
 import { Sheet, close } from './Sheet';
@@ -37,9 +37,23 @@ const Drawing = memo(function Drawing({ part, here, goal }: { part: Part; here: 
 
 const Cross = () => <svg className="cross" viewBox="0 0 12 12" width="12" height="12" aria-hidden><path d="M1 1L11 11M11 1L1 11" stroke="currentColor" strokeWidth="2" /></svg>;
 
-/** M: the plan of the house. Point at a place, and arrows on the floor lead there. */
+const PLACES = [...ROOM_IDS].sort((a, b) => ROOM_INFO[a].name.localeCompare(ROOM_INFO[b].name));
+/** From where, and to where. The first line of each is what it is without a choice. */
+function Pick({ label, value, none, extra, onPick }: { label: string; value: string; none: string; extra?: string | null; onPick: (value: string) => void }) {
+  return (
+    <label className="pick"><span>{label}</span>
+      <select aria-label={`${label} where`} value={value} onChange={(e) => { onPick(e.target.value); e.target.blur(); }}>
+        <option value="">{none}</option>{extra && <option value="partner">{extra}</option>}
+        {PLACES.map((r) => <option key={r} value={r}>{ROOM_INFO[r].name}</option>)}
+      </select>
+    </label>
+  );
+}
+const roomNamed = (name?: string): RoomId | '' => ROOM_IDS.find((r) => ROOM_INFO[r].name === name) ?? '';
+
+/** M: the plan of the house. Choose from where to where, or point at a place, and arrows on the floor lead there. */
 export function Plan() {
-  const { goal, partner, name, touch } = useStore(), [at, setAt] = useState({ room: live.room, far: 0 }), root = useRef<HTMLDivElement>(null);
+  const { goal, start, partner, name, touch } = useStore(), [at, setAt] = useState({ room: live.room, far: 0 }), root = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const go = () => {
       const put = (who: string, p: { x: number; z: number; look: number } | null) => root.current?.querySelectorAll<SVGGElement>(`[data-who=${who}]`).forEach((g) => { g.style.display = p ? '' : 'none'; if (p) g.setAttribute('transform', `translate(${p.x} ${p.z}) rotate(${180 - (p.look * 180) / Math.PI})`); });
@@ -49,27 +63,35 @@ export function Plan() {
     go(); const t = setInterval(go, 100); return () => { clearInterval(t); };
   }, []);
   const point = (e: MouseEvent<SVGSVGElement>) => { const m = e.currentTarget.getScreenCTM(); if (!m) return; const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse()); pin(p.x, p.y); };
-  const goalRoom = goal && !goal.partner ? ROOM_IDS.find((r) => ROOM_INFO[r].name === goal.name) ?? '' : '';
+  const goalRoom = goal && !goal.partner ? roomNamed(goal.name) : '';
+  const way = useMemo(() => { // drawn anew when the choice changes, or when somebody has moved
+    const to = goal?.partner ? live.partner : goal, from: Point = start ?? live.me;
+    return to ? stretches([{ x: from.x, z: from.z }, ...findPath(from, to, true)]) : { lines: [], metres: 0 };
+  }, [goal, start, at]);
+  const from = <Pick label="From" value={roomNamed(start?.name)} none="Where I am" onPick={(v) => { setStart(v ? { ...standingPlace(v as RoomId), name: ROOM_INFO[v as RoomId].name } : null); }} />;
+  const to = <Pick label="To" value={goal?.partner ? 'partner' : goalRoom} none={touch ? 'Tap the map' : 'Click the map'} extra={partner && live.partner ? partner.name : null}
+    onPick={(v) => { if (v === 'partner') setGoal({ x: live.partner!.x, z: live.partner!.z, name: partner!.name, partner: true }, true); else if (v) { const p = standingPlace(v as RoomId); pin(p.x, p.z); } else setGoal(null); }} />;
   const draw = (part: Part) => (
     <svg viewBox={part.box.join(' ')} role="group" aria-label={part.name} onClick={point}>
       <Drawing part={part} here={at.room} goal={goalRoom} />
+      <g className="route" data-testid="route">{way.lines.map((l, i) => l.length > 1 && <polyline key={i} points={l.map((p) => `${p.x},${p.z}`).join(' ')} />)}{start && goal && <circle cx={start.x} cy={start.z} r={0.42} />}</g>
       {goal && !goal.partner && <g className="pin" transform={`translate(${goal.x} ${goal.z})`}><path d="M0 0C-.25 -.62 -.62 -.85 -.62 -1.28A.62 .62 0 0 1 .62 -1.28C.62 -.85 .25 -.62 0 0Z" /><circle cy={-1.28} r={0.22} /></g>}
       <g data-who="partner" className="them"><circle r={0.62} /></g>
       <g data-who="me" className="me"><path d="M0 -.95L.62 .62L0 .3L-.62 .62Z" /></g>
     </svg>
   );
   return (
-    <Sheet title="House plan" plan>
+    <Sheet title="House plan" plan bar={<div className="trip">{from}{to}</div>}>
       <div className="plan" ref={root} data-testid="plan">
         {draw(HOUSE)}
         <div className="beside">
           <div aria-live="polite">
             <p className="legend"><span className="me">{at.room ? ROOM_INFO[at.room].name : 'Garden'}</span>, you{partner && <><br /><span className="them">{live.partner ? placeName(live.partner.x, live.partner.z) : ''}</span>, {partner.name}</>}</p>
-            {goal ? <div className="aim"><p><b>{goal.partner ? `To ${goal.name}` : goal.name}</b><br />{at.far > 0 ? `${at.far} m from here` : 'Right here'}</p><button aria-label="Take the pin away" title="Take the pin away" onClick={() => { setGoal(null); }}><Cross /></button></div> : <p className="quiet">{touch ? 'Tap' : 'Click'} any place to put a pin there.</p>}
+            {goal ? <div className="aim"><p><b>{goal.partner ? `To ${goal.name}` : goal.name}</b><br />{way.metres >= 1 ? `${Math.round(way.metres)} m from ${start ? start.name : 'here'}` : 'Right here'}</p><button aria-label="Take the pin away" title="Take the pin away" onClick={() => { setGoal(null); }}><Cross /></button></div> : <p className="quiet">{touch ? 'Tap' : 'Click'} any place to put a pin there.</p>}
           </div>
           <div className="choices">
             {goal && <button className="primary" onClick={close}>Show me the way</button>}
-            {partner && live.partner && !goal?.partner && <button onClick={() => { setGoal({ x: live.partner!.x, z: live.partner!.z, name: partner.name, partner: true }); }}>Go to {partner.name}</button>}
+            {partner && live.partner && !goal?.partner && <button onClick={() => { setGoal({ x: live.partner!.x, z: live.partner!.z, name: partner.name, partner: true }, true); }}>Go to {partner.name}</button>}
             {partner?.online && <button onClick={() => { const p = goal && !goal.partner ? goal : live.me; wish('meet', { x: p.x, z: p.z }); tell(`${name}, ${partner.name} has been asked to come.`); set({ panel: null }); }}>Ask {partner.name} to come {goal && !goal.partner ? 'there' : 'here'}</button>}
           </div>
           {draw(BELOW)}
@@ -82,7 +104,7 @@ export function Plan() {
 
 /** The next turn, at the top of the screen, for as long as there is a pin. */
 export function Way() {
-  const { goal, panel, cooking, moment, busy } = useStore(), arrow = useRef<SVGSVGElement>(null), [far, setFar] = useState(0);
+  const { goal, start, panel, cooking, moment, busy } = useStore(), arrow = useRef<SVGSVGElement>(null), [far, setFar] = useState(0);
   useEffect(() => {
     if (!goal) return;
     let id = 0, shown = 0;
@@ -93,7 +115,7 @@ export function Way() {
   return (
     <div className="way" data-testid="way">
       <svg ref={arrow} viewBox="-12 -12 24 24" width="30" height="30" aria-hidden><path d="M0 -10L8 8L0 4L-8 8Z" /></svg>
-      <p><b>{goal.partner ? `To ${goal.name}` : goal.name}</b><br />{far} m</p>
+      <p><b>{start ? `First to ${start.name}` : goal.partner ? `To ${goal.name}` : goal.name}</b><br />{far} m</p>
       <button aria-label="Take the pin away" onClick={() => { setGoal(null); }}><Cross /></button>
     </div>
   );
