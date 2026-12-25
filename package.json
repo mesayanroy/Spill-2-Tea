@@ -19,6 +19,7 @@
     "check:lint": "eslint .",
     "check:unit": "vitest run",
     "e2e": "playwright test",
+    "e2e:live": "playwright test live",
     "shots": "tsx scripts/shots.ts"
   },
   "devDependencies": {
@@ -36,5 +37,8 @@
     "typescript": "6.0.3",
     "typescript-eslint": "8.77.0",
     "vitest": "5.1.2"
+  },
+  "dependencies": {
+    "@vercel/sandbox": "5.4.1"
   }
 }

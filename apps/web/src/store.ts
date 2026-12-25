@@ -5,7 +5,6 @@ import { autoQuality, chosenQuality, type Quality } from './quality';
 
 export type Phase = 'checking' | 'sign_in' | 'link_sent' | 'start' | 'asking' | 'entering' | 'home' | 'replaced' | 'lost';
 export type Partner = { name: string; avatar: string; online: boolean; asleep: boolean };
-export type Tod = 'dawn' | 'day' | 'golden' | 'night';
 
 export type Panel = 'shop' | 'wrap' | 'bag' | 'work' | 'result' | 'unwrapped' | 'rate' | 'menu' | 'adopt' | 'pet' | 'note' | 'note_read' | 'fetch' | 'recipes' | 'closet' | null;
 type State = {
@@ -15,7 +14,9 @@ type State = {
   looks: { me: Look; partner: Look }; draft: { avatar: string; look: Look; near: boolean } | null;
   partner: Partner | null; chat: ChatLine[]; chatOpen: boolean; unread: number;
   voice: 'off' | 'connecting' | 'on' | 'muted' | 'denied' | 'unavailable';
-  tod: Tod; quality: Quality; locked: boolean; help: boolean; ready: boolean;
+  /** Everybody's part of the world, and that of the house. */
+  zones: { me: string; partner: string; house: string }; rainy: boolean; raining: boolean;
+  quality: Quality; /** Fingers on glass instead of keys and a mouse. */ touch: boolean; locked: boolean; help: boolean; ready: boolean;
   /** The pet, once there is one, and whether the line for commands is open. */
   pet: PetCard | null; commanding: boolean;
   /** The object a note is being written for, and the note being read. */
@@ -29,7 +30,7 @@ type State = {
 
 export const useStore = create<State>(() => ({
   phase: 'checking', error: null, reconnecting: false, memberId: null, name: '', avatar: '',
-  looks: { me: LOOK_START, partner: LOOK_START }, draft: null, partner: null, chat: [], chatOpen: false, unread: 0, voice: 'off', tod: 'golden', quality: chosenQuality() ?? autoQuality() ?? 'medium', locked: false, help: true, ready: false,
+  looks: { me: LOOK_START, partner: LOOK_START }, draft: null, partner: null, chat: [], chatOpen: false, unread: 0, voice: 'off', zones: { me: 'UTC', partner: 'UTC', house: 'UTC' }, rainy: true, raining: false, quality: chosenQuality() ?? autoQuality() ?? 'medium', touch: false, locked: false, help: true, ready: false,
   pet: null, commanding: false, writing: '', reading: null, life: null, door: { code: null, asking: null }, panel: null, note: null, asked: null, waiting: null, moment: null, seated: false, busy: '', cooking: null, work: null, result: null, unwrapped: null, rate: null,
 }));
 export const set = useStore.setState;
@@ -38,3 +39,5 @@ export const get = useStore.getState;
 let notes = 0;
 /** A line at the bottom of the screen that fades by itself. */
 export const tell = (text: string): void => { set({ note: { text, id: ++notes } }); };
+/** Gives the mouse pointer back, for a panel. Phones and tablets have none, and some do not even know the word. */
+export const unlock = (): void => { if (document.pointerLockElement) document.exitPointerLock(); };

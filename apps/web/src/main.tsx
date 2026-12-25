@@ -7,6 +7,7 @@ import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { useStore } from './store';
 import { live, renderInfo } from './world';
+import { door } from './scene/Warmup';
 
 const Shot = lazy(() => import('./dev/Shot')), PoseLab = lazy(() => import('./dev/PoseLab')), PetLab = lazy(async () => ({ default: (await import('./dev/PetLab')).PetLab }));
 
@@ -14,7 +15,9 @@ const Shot = lazy(() => import('./dev/Shot')), PoseLab = lazy(() => import('./de
 if (new URLSearchParams(location.search).has('debug')) {
   Object.assign(window, {
     s2t: {
-      live, store: useStore, info: () => renderInfo.current, rooms: ROOM_IDS,
+      live, store: useStore, info: () => renderInfo.current, rooms: ROOM_IDS, stage: () => door.stage,
+      /** An hour of the day and rain from 0 to 1, on this screen only. Null gives them back to the house. */
+      sky: (hour: number | null, rain: number | null = null) => { Object.assign(live.forced, { hour, rain }); },
       goTo: (to: RoomId) => { live.route = walkRoute(live.room ?? 'entry', to); return live.route.length; },
       walkTo: (x: number, z: number) => { live.route = findPath(live.me, { x, z }); return live.route.length; },
       face: (x: number, z: number, y = 1.4) => { live.me.look = Math.atan2(x - live.me.x, z - live.me.z); live.me.pitch = Math.atan2(y - 1.6, Math.hypot(x - live.me.x, z - live.me.z)); },

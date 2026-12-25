@@ -1,15 +1,15 @@
-import { get, set } from '../store';
+import { get, set, unlock } from '../store';
 import { stopAll, wish } from '../net/session';
 import { aiming } from '../house/Things';
 import { guardTo, hold, inGame, letGo, myTurn, press } from '../play/play';
 import { look, withPartner, type Choice, type Focus } from './focus';
 
 const keys = new Set<string>();
-export const input = { dx: 0, dy: 0 };
+export const input = { dx: 0, dy: 0, /** The thumb on the glass: which way, and how far out. */ stick: null as { x: number; z: number; hurry: boolean; slow: number } | null };
 const typing = () => /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName ?? '');
 const still = () => !!get().panel || !!wheel.now;
 
-export const axis = (): { x: number; z: number; hurry: boolean } => (still() ? { x: 0, z: 0, hurry: false } : {
+export const axis = (): { x: number; z: number; hurry: boolean; slow?: number } => (still() ? { x: 0, z: 0, hurry: false } : input.stick && !inGame() ? { ...input.stick } : {
   x: (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0),
   z: (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0),
   hurry: keys.has('ShiftLeft') || keys.has('ShiftRight'),
@@ -29,8 +29,11 @@ function push(dx: number, dy: number) {
   if (picked !== w.picked) { wheel.now = { ...w, picked }; for (const f of wheel.listeners) f(); }
 }
 
+/** Milliseconds until a key counts as held. */
+const TAP = 280;
+
 export function bindInput(canvas: HTMLElement, onMute: () => void): () => void {
-  let held = 0;
+  let held = 0, pressed = 0;
   const down = (e: KeyboardEvent) => {
     if (typing()) return;
     const s = get();
@@ -43,19 +46,21 @@ export function bindInput(canvas: HTMLElement, onMute: () => void): () => void {
     if (s.panel) return;
     if (inGame()) { if (e.code === 'Space') { e.preventDefault(); if (myTurn()) hold(); else guardTo('up'); } const way = ({ KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', KeyW: 'up', ArrowUp: 'up' } as const)[e.code as 'KeyA']; if (way) guardTo(way); if (way || e.code === 'Space' || e.code === 'KeyS' || e.code === 'ArrowDown') return; }
     keys.add(e.code);
-    if (e.code === 'KeyT') { e.preventDefault(); keys.clear(); document.exitPointerLock(); set({ chatOpen: true, unread: 0 }); }
+    if (e.code === 'KeyT') { e.preventDefault(); keys.clear(); unlock(); set({ chatOpen: true, unread: 0 }); }
     if (e.code === 'KeyC' && s.pet) { e.preventDefault(); keys.clear(); set({ commanding: true }); }
     if (e.code === 'KeyR') aiming.turn++;
     if (e.code === 'KeyV') onMute();
     if (e.code === 'KeyH') set({ help: !s.help });
-    if (e.code === 'KeyB') { document.exitPointerLock(); keys.clear(); set({ panel: 'bag' }); }
-    if (e.code === 'KeyE' && !wheel.now) { const f = look(); if (f) held = window.setTimeout(() => { held = 0; openWheel(look(), 'KeyE'); }, f.choices.length > 1 ? 280 : 1e7); }
+    if (e.code === 'KeyB') { unlock(); keys.clear(); set({ panel: 'bag' }); }
+    if (e.code === 'KeyE' && !wheel.now) { const f = look(); pressed = e.timeStamp; if (f) held = window.setTimeout(() => { held = 0; openWheel(look(), 'KeyE'); }, f.choices.length > 1 ? TAP : 1e7); }
     if (e.code === 'KeyQ') { if (wheel.now) closeWheel(); else openWheel(withPartner(), 'KeyQ'); }
   };
   const up = (e: KeyboardEvent) => {
     keys.delete(e.code);
     if (e.code === 'Space') letGo();
     if (wheel.now && e.code === wheel.key && wheel.now.picked >= 0) { choose(wheel.now.picked); return; } // with nothing picked it stays open for the numbers
+    // When the picture stutters the ring can open although the key was only tapped. What counts is when the key itself went down and up.
+    if (e.code === 'KeyE' && wheel.now && wheel.key === 'KeyE' && pressed && e.timeStamp - pressed < TAP) { choose(0); return; }
     if (e.code === 'KeyE' && held) { clearTimeout(held); held = 0; look()?.choices[0]?.run(); }
   };
   const blur = () => { keys.clear(); press.from = 0; }, mouse = (e: MouseEvent) => { if (e.button || !inGame() || document.pointerLockElement !== canvas) return; if (e.type === 'mouseup') letGo(); else if (myTurn()) hold(); else guardTo('up'); };
@@ -64,7 +69,7 @@ export function bindInput(canvas: HTMLElement, onMute: () => void): () => void {
     if (wheel.now) push(e.movementX, e.movementY); else { input.dx += e.movementX; input.dy += e.movementY; }
   };
   const lock = () => set({ locked: document.pointerLockElement === canvas });
-  const click = () => { if (wheel.now) { if (wheel.now.picked >= 0) choose(wheel.now.picked); else closeWheel(); return; } if (!document.pointerLockElement) void Promise.resolve(canvas.requestPointerLock()).catch(() => {}); };
+  const click = () => { if (wheel.now) { if (wheel.now.picked >= 0) choose(wheel.now.picked); else closeWheel(); return; } if (!document.pointerLockElement && !get().touch) void Promise.resolve(canvas.requestPointerLock()).catch(() => {}); };
   addEventListener('keydown', down); addEventListener('keyup', up); addEventListener('blur', blur);
   document.addEventListener('mousemove', move); document.addEventListener('pointerlockchange', lock);
   canvas.addEventListener('click', click); addEventListener('mousedown', mouse); addEventListener('mouseup', mouse);

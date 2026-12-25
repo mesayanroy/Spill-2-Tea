@@ -6,12 +6,14 @@ import { Pet } from './pet/Pet';
 import { Stage } from './avatar/Stage';
 import { House } from './house/House';
 import { ThingColliders, Things } from './house/Things';
+import { GymMoves } from './house/GymMoves';
 import { Moving } from './house/Moving';
 import { Games } from './play/Games';
 import { Sky } from './house/Sky';
 import { arrive } from './net/session';
+import { watchTouch } from './player/touch';
 import { Colliders, Player } from './player/Player';
-import { QUALITY } from './quality';
+import { sharpness } from './quality';
 import { AutoQuality } from './scene/AutoQuality';
 import { Effects } from './scene/Effects';
 import { Warmup } from './scene/Warmup';
@@ -24,12 +26,12 @@ const lite = new URLSearchParams(location.search).get('debug') === 'lite';
 
 export function App() {
   const phase = useStore((s) => s.phase), quality = useStore((s) => s.quality);
-  useEffect(() => { void arrive(); }, []);
+  useEffect(() => { void arrive(); return watchTouch(); }, []);
   return (
     <>
       {phase === 'home' && (
         <>
-          <Canvas shadows={lite ? false : 'percentage'} dpr={lite ? 0.4 : Math.min(devicePixelRatio, QUALITY[quality].dpr)} gl={{ antialias: false, powerPreference: 'high-performance' }}
+          <Canvas shadows={lite ? false : 'percentage'} dpr={lite ? 0.4 : Math.min(devicePixelRatio, sharpness(quality))} gl={{ antialias: false, powerPreference: 'high-performance' }}
             camera={{ fov: 68, near: 0.06, far: 220, position: [41.6, 1.6, 20.3] }}>
             <Suspense fallback={null}>
               <Physics gravity={[0, -9.81, 0]}>
@@ -42,6 +44,7 @@ export function App() {
               <Stage />
               <Things />
               <Moving />
+              <GymMoves />
               <Games />
               <House />
               <Sky />

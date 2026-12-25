@@ -1,5 +1,5 @@
 import { GAMES, isGame, ASK_RANGE, DOINGS, LOW_MOOD, OBJECTS, PAIRS, REACH, VERBS, doing, footprint, itemById, reach, recipeById, roomAt, spotPrint, type PairId } from '@s2t/shared';
-import { get, set, tell, type Panel } from '../store';
+import { get, set, tell, type Panel, unlock } from '../store';
 import { aiming, placed } from '../house/Things';
 import { ask, askLabel, wish } from '../net/session';
 import { live } from '../world';
@@ -29,7 +29,7 @@ export function look(): Focus | null {
   const carrying = live.things.get(live.carry.me);
 
   const item = carrying?.kind === 'item' ? itemById(carrying.what) : null, loose = !!carrying && (!item || item.stands === 'top'); // goes on a table
-  const panel = (p: Panel, more = {}) => () => { document.exitPointerLock(); set({ panel: p, ...more }); };
+  const panel = (p: Panel, more = {}) => () => { unlock(); set({ panel: p, ...more }); };
 
   for (const t of placed()) {
     const it = t.kind === 'item' ? itemById(t.what) : undefined, f = t.spot && it ? spotPrint(it, t.spot) : null, mid = it?.stands === 'wall';
@@ -46,7 +46,7 @@ export function look(): Focus | null {
   if (s.pet && !carrying && !live.seat.me) {
     const p = live.pet, tall = s.pet.kind === 'dog' ? 0.65 : 0.42, far = Math.hypot(p.x - me.x, p.z - me.z) < REACH ? hit(p.x - 0.3, 0, p.z - 0.3, p.x + 0.3, tall, p.z + 0.3, d) : Infinity;
     const order = (label: string, text: string): Choice => ({ label, run: () => wish('pet_say', { text }) });
-    if (far < Infinity) found.push({ far: far - 0.2, focus: { key: 'pet', name: s.pet.name, choices: [{ label: 'Stroke', run: () => wish('pet_stroke', {}) }, order('Sit', 'sit'), order('Follow me', 'follow'), order('Stay here', 'stay'), ...(s.pet.needs.trust >= 25 ? [order('Fetch the ball', 'fetch ball')] : []), { label: 'Trick book', run: () => { document.exitPointerLock(); set({ panel: 'pet' }); } }] } });
+    if (far < Infinity) found.push({ far: far - 0.2, focus: { key: 'pet', name: s.pet.name, choices: [{ label: 'Stroke', run: () => wish('pet_stroke', {}) }, order('Sit', 'sit'), order('Follow me', 'follow'), order('Stay here', 'stay'), ...(s.pet.needs.trust >= 25 ? [order('Fetch the ball', 'fetch ball')] : []), { label: 'Trick book', run: () => { unlock(); set({ panel: 'pet' }); } }] } });
   }
   for (const o of OBJECTS) {
     if (o.room !== live.room || !(o.verbs.length || o.doings || o.power || o.id === 'pet_house') || reach(o, me.x, me.z) > REACH || (live.seat.me.startsWith(`${o.id}/`) && !o.doings)) continue;
@@ -58,7 +58,7 @@ export function look(): Focus | null {
     for (const v of live.seat.me.startsWith(`${o.id}/`) ? [] : o.verbs) {
       if (v === 'put_down') continue;
       if (v === 'shop') choices.push({ label: 'Browse the shop', run: panel('shop') });
-      else if (v === 'wrap') { if (!carrying && s.partner && s.life?.items.some((i) => i.state === 'stored')) choices.push({ label: 'Wrap a gift', run: () => { document.exitPointerLock(); set({ panel: 'wrap' }); } }); }
+      else if (v === 'wrap') { if (!carrying && s.partner && s.life?.items.some((i) => i.state === 'stored')) choices.push({ label: 'Wrap a gift', run: () => { unlock(); set({ panel: 'wrap' }); } }); }
       else if (v === 'note') { if (!carrying) choices.push({ label: 'Leave a note', run: panel('note', { writing: o.id }) }); }
       else if (v === 'store') { if (item) choices.unshift(use('store', 'Put it away')); else if (!carrying && s.life?.items.some((i) => i.state === 'stored')) choices.push({ label: 'Take something out', run: panel('fetch') }); }
       else if (v === 'dress') { if (!carrying) choices.push({ label: VERBS.dress.label, run: panel('closet') }); }
@@ -80,8 +80,8 @@ export function look(): Focus | null {
       if ('together' in d && here && o.anchors.length > 1) choices.push({ label: d.together.label, run: () => ask(id as PairId, o.id) });
       choices.push({ label: d.label, run: () => wish('use', { object: o.id, verb: id }) });
     }
-    if (o.room === 'pet_room' && !s.pet && s.partner && ['pet_house', 'pet_bowls', 'toy_basket'].includes(o.id)) choices.push({ label: 'Bring a pet home', run: () => { document.exitPointerLock(); set({ panel: 'adopt' }); } });
-    if (o.id === 'pet_house' && s.pet) choices.push({ label: 'Trick book', run: () => { document.exitPointerLock(); set({ panel: 'pet' }); } });
+    if (o.room === 'pet_room' && !s.pet && s.partner && ['pet_house', 'pet_bowls', 'toy_basket'].includes(o.id)) choices.push({ label: 'Bring a pet home', run: () => { unlock(); set({ panel: 'adopt' }); } });
+    if (o.id === 'pet_house' && s.pet) choices.push({ label: 'Trick book', run: () => { unlock(); set({ panel: 'pet' }); } });
     if (o.power) { const on = !!live.on.get(o.id); choices.push({ label: on ? o.power.off : o.power.on, run: () => wish('power', { object: o.id, on: !on }) }); }
     if (choices.length) found.push({ far, focus: { key: o.id, name: o.name, choices } });
   }
@@ -89,7 +89,7 @@ export function look(): Focus | null {
   if (aiming.item && !best?.choices.some((c) => c.label === 'Put it away')) {
     const { spot, why, item: big } = aiming, wall = big.stands === 'wall';
     if (!spot || why) return { key: 'place', name: big.name, choices: [{ label: WHY[why ?? ''] ?? (wall ? 'Look at a wall' : 'It does not fit there'), run: () => tell('It does not fit there.') }] };
-    return { key: 'place', name: big.name, choices: [{ label: wall ? 'Hang it here' : 'Put it here', run: () => wish('set_down', { x: spot.x, z: spot.z, yaw: Math.atan2(Math.sin(spot.yaw), Math.cos(spot.yaw)) }) }, ...(wall ? [] : [{ label: 'Turn it (R)', run: () => { aiming.turn++; } }])] };
+    return { key: 'place', name: big.name, choices: [{ label: wall ? 'Hang it here' : 'Put it here', run: () => wish('set_down', { x: spot.x, z: spot.z, yaw: Math.atan2(Math.sin(spot.yaw), Math.cos(spot.yaw)) }) }, ...(wall ? [] : [{ label: s.touch ? 'Turn it' : 'Turn it (R)', run: () => { aiming.turn++; } }])] };
   }
   return best;
 }

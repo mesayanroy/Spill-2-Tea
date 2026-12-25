@@ -1,8 +1,10 @@
 import { CARD_MAX, COATS, ITEMS, ITEM_KINDS, PANTRY, STOVE, LEVELS_OF_TRUST, MAX_RULES, JOBS, LEVELS, itemById, type ItemKind, type PetKind, type Reaction, type TaskView } from '@s2t/shared';
 import { useState } from 'react';
+import { isGuest } from '../net/account';
 import { leaveAndSignOut, wish } from '../net/session';
 import { set, tell, useStore } from '../store';
 import { live } from '../world';
+import { tap } from '../player/touch';
 import { Closet } from './Closet';
 import { Sheet, close } from './Sheet';
 
@@ -89,13 +91,13 @@ function Adopt() {
 }
 
 function TrickBook() {
-  const pet = useStore((s) => s.pet);
+  const { pet, touch } = useStore();
   if (!pet) return null;
   const bars = [['Food', pet.needs.food], ['Play', pet.needs.play], ['Coat', pet.needs.clean], ['Trust', pet.needs.trust]] as const;
   return (
     <Sheet title={`${pet.name}'s trick book`}>
       <dl className="bars">{bars.map(([n, v]) => <div key={n}><dt>{n}</dt><dd><i style={{ width: `${v}%` }} /></dd></div>)}</dl>
-      <p className="quiet">Press C and type. Every new trick you teach adds to trust.</p>
+      <p className="quiet">{touch ? `Press ${pet.name} and type.` : 'Press C and type.'} Every new trick you teach adds to trust.</p>
       <ul className="levels">{LEVELS_OF_TRUST.map((l) => <li key={l.name} className={pet.needs.trust >= l.trust ? '' : 'later'}><b>{l.trust ? `From trust ${l.trust}` : 'From the start'}</b> {l.examples.map((e) => <code key={e}>{e}</code>)}</li>)}</ul>
       {pet.tricks.length > 0 && <><h3>Learned together: {pet.tricks.length}</h3><p>{pet.tricks.map((x) => <code key={x}>{x}</code>)}</p></>}
       {pet.rules.length > 0 && <><h3>Standing rules, {pet.rules.length} of {MAX_RULES}</h3><ul className="rules">{pet.rules.map((r) => <li key={r.id}><code>{r.text}</code> <button onClick={() => { wish('pet_forget', { rule: r.id }); }} aria-label={`Forget ${r.text}`}>Forget</button></li>)}</ul></>}
@@ -144,7 +146,7 @@ function Wrap() {
 
 const WHY: Record<string, string> = { start: 'To begin with', work: 'Work', together: 'Time together', home: 'Rent and power', neglect: 'Time apart', tailor: 'The tailor', ration: 'Ingredients' };
 function Bag() {
-  const { life, partner } = useStore();
+  const { life, partner, rainy } = useStore();
   if (!life) return null;
   const next = LEVELS[life.level + 1];
   return (
@@ -157,8 +159,10 @@ function Bag() {
           <h3>How are you, really?</h3>
           <p className="quiet">{partner?.name ?? 'Your partner'} can see this, and comfort you when it is a rough day.</p>
           <div className="choices">{([['rough', 'A rough day'], ['fine', 'Fine'], ['good', 'Good']] as const).map(([mood, label]) => <button key={mood} onClick={() => { wish('mood', { mood }); close(); }}>{label}</button>)}</div>
+          <h3>The weather</h3>
+          <label className="check"><input type="checkbox" checked={rainy} onChange={(e) => { wish('weather', { rain: e.target.checked }); }} /> It may rain here now and then</label>
           <h3>Leaving</h3>
-          <button onClick={() => void leaveAndSignOut()}>Sign out</button>
+          {isGuest ? <p className="quiet">Just close the page. This browser keeps your key, and your partner sees you asleep in bed.</p> : <button onClick={() => void leaveAndSignOut()}>Sign out</button>}
         </div>
       </div>
     </Sheet>
@@ -166,7 +170,7 @@ function Bag() {
 }
 
 function Work() {
-  const work = useStore((s) => s.work), [at, setAt] = useState(0), [answers, setAnswers] = useState<string[][]>([]);
+  const { work, touch } = useStore(), [at, setAt] = useState(0), [answers, setAnswers] = useState<string[][]>([]);
   if (!work) return null;
   const task = work.tasks[at];
   const done = (a: string[]) => {
@@ -174,8 +178,8 @@ function Work() {
     if (all.length === work.tasks.length) { wish('work_done', { session: work.session, answers: all }); set({ panel: null }); } else { setAnswers(all); setAt(at + 1); }
   };
   return (
-    <Sheet title={JOBS[work.job].name} onClose={null} wide>
-      <p className="quiet">Task {at + 1} of {work.tasks.length}. X leaves the desk without pay.</p>
+    <Sheet title={JOBS[work.job].name} onClose={touch ? () => { tap('KeyX'); } : null} wide>
+      <p className="quiet">Task {at + 1} of {work.tasks.length}. {touch ? 'Close' : 'X'} leaves the desk without pay.</p>
       {task && <Task key={task.id} task={task} last={at + 1 === work.tasks.length} onDone={done} />}
     </Sheet>
   );

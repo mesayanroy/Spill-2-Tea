@@ -60,7 +60,7 @@ describe('objects', () => {
 
 describe('content', () => {
   it('hangs what hangs on the face of a wall, not inside it or in the air', () => {
-    for (const o of OBJECTS.filter((x) => ['picture', 'towel_rail', 'utensils', 'hooks', 'scoreboard', 'film_screen', 'whiteboard', 'mirror'].includes(x.model.kind))) {
+    for (const o of OBJECTS.filter((x) => ['picture', 'clock', 'towel_rail', 'utensils', 'hooks', 'scoreboard', 'film_screen', 'whiteboard', 'mirror'].includes(x.model.kind))) {
       const axis = Math.abs(Math.sin(o.yaw)) > 0.5 ? 'x' : 'z', at = axis === 'x' ? o.at[0] : o.at[2], along = axis === 'x' ? o.at[2] : o.at[0];
       const gaps = WALLS.filter((w) => w.axis === axis && w.kind !== 'railing' && along > w.from && along < w.to).map((w) => Math.abs(w.at - at) - w.thickness / 2 - o.model.size[2] / 2);
       const gap = gaps.sort((a, b) => Math.abs(a) - Math.abs(b))[0]!;

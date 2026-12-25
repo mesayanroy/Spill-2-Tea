@@ -16,6 +16,8 @@ export type Config = {
   webOrigins: string[];
   livekit: { url: string; key: string; secret: string } | null;
   trustProxy: boolean;
+  /** No accounts: every browser is somebody, by a secret key that only it has. */
+  guests?: boolean;
   codeGuesses?: number;
 };
 
@@ -26,12 +28,15 @@ const Person = z.object({
   timeZone: z.string().max(60).default('UTC'),
 });
 
+/** Tells players whether this is still the server they were connected to. */
+const SINCE = Date.now();
 export function createApp(cfg: Config) {
   const accounts = new Accounts(cfg.db, cfg.supabase);
   HomeRoom.accounts = accounts;
   HomeRoom.life = new Life(cfg.db);
   const guesses = new RateLimit(cfg.codeGuesses ?? 12, 10 * 60_000);
   const creates = new RateLimit(cfg.codeGuesses ? 1000 : 10, 60 * 60_000);
+  const visitors = new RateLimit(cfg.codeGuesses ? 1000 : 30, 60 * 60_000);
   const rooms = new Map<string, Promise<string>>();
   const allowed = (origin?: string | null) => (origin && cfg.webOrigins.includes(origin) ? origin : cfg.webOrigins[0] ?? '');
 
@@ -75,7 +80,7 @@ export function createApp(cfg: Config) {
     const id = await rooms.get(homeId)?.catch(() => null);
     return id ? (matchMaker.getLocalRoomById(id) as unknown as HomeRoom | undefined) ?? null : null;
   };
-  const localSignIn = cfg.db.local && !cfg.supabase;
+  const guests = !!cfg.guests && cfg.db.local && !cfg.supabase, localSignIn = cfg.db.local && !cfg.supabase && !guests;
 
   return defineServer({
     rooms: { [ROOM_NAME]: defineRoom(HomeRoom) },
@@ -91,11 +96,15 @@ export function createApp(cfg: Config) {
         if (req.method === 'OPTIONS') res.sendStatus(204); else next();
       }, express.json({ limit: '20kb' }));
 
-      app.get('/api/health', (_req, res) => { res.json({ ok: true, voice: !!cfg.livekit, signIn: localSignIn ? 'local' : 'supabase' }); });
+      app.get('/api/health', (_req, res) => { res.json({ ok: true, since: SINCE, voice: !!cfg.livekit, signIn: guests ? 'guest' : localSignIn ? 'local' : 'supabase' }); });
 
       if (localSignIn) app.post('/api/sign-in', async (req, res) => {
         const p = body(z.object({ email: z.email().max(200) }), req, res);
         if (p) res.json({ token: await accounts.localSignIn(p.email) });
+      });
+      if (guests) app.post('/api/guest', async (req, res) => {
+        if (!visitors.ok(req.ip ?? '')) { res.status(429).json({ error: 'slow_down' }); return; }
+        res.json({ token: await accounts.guest() });
       });
       app.post('/api/sign-out', async (req, res) => {
         await accounts.signOut(/^Bearer (.+)$/.exec(req.headers.authorization ?? '')?.[1] ?? '');
@@ -121,9 +130,10 @@ export function createApp(cfg: Config) {
         res.json({ ok: true });
       });
       app.post('/api/enter', async (req, res) => {
-        const who = await atHome(req, res);
+        const who = await atHome(req, res), from = z.object({ timeZone: z.string().max(60).optional() }).safeParse(req.body);
         if (!who) return;
         try {
+          await accounts.zone(who.memberId, from.data?.timeZone);
           if (!who.code) await accounts.freshCode(who.homeId); // an old code ran out while there is still a free place
           const roomId = await roomFor(who.homeId);
           const room = matchMaker.getLocalRoomById(roomId) as unknown as HomeRoom;

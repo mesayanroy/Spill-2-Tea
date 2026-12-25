@@ -34,6 +34,40 @@ export function Player() {
     return c;
   }, [world]);
 
+  /** One short step of walking, at most a twentieth of a second long. */
+  const walk = (dt: number, a: ReturnType<typeof axis>) => {
+    const me = live.me, s = v.current, k = (rate: number) => 1 - Math.exp(-rate * dt);
+    const goal = live.route[0];
+    if (goal) { // test autopilot: look at the next waypoint and walk
+      const [gx, gz] = [goal.x - me.x, goal.z - me.z];
+      if (Math.hypot(gx, gz) < 0.18) live.route.shift();
+      else if (Math.hypot(gx, gz) > 20 && sameFlight(me, goal)) { me.x = goal.x; me.z = goal.z; live.route.shift(); }
+      else { me.look = lerpAngle(me.look, Math.atan2(gx, gz), k(14)); a.z = Math.cos(wrap(Math.atan2(gx, gz) - me.look)) > 0.9 ? 1 : 0; a.x = 0; a.hurry = true; a.slow = 1; }
+    }
+
+    // Forward is (sin look, cos look); right is a quarter turn clockwise from above.
+    const f = [Math.sin(me.look), Math.cos(me.look)] as const, r = [-Math.cos(me.look), Math.sin(me.look)] as const;
+    const len = Math.hypot(a.x, a.z) || 1, top = (a.hurry ? HURRY_SPEED : WALK_SPEED) * (a.slow ?? 1) * walkFactor(get().life?.needs.energy ?? 100);
+    const wx = ((f[0] * a.z + r[0] * a.x) / len) * top, wz = ((f[1] * a.z + r[1] * a.x) / len) * top;
+    s.vx += (wx - s.vx) * k(10); s.vz += (wz - s.vz) * k(10);
+    if (Math.hypot(s.vx, s.vz) < 0.01) s.vx = s.vz = 0;
+
+    const col = collider.current;
+    if (col) {
+      col.setTranslation({ x: me.x, y: HALF + R + 0.05, z: me.z });
+      controller.computeColliderMovement(col, { x: s.vx * dt, y: 0, z: s.vz * dt });
+      const m = controller.computedMovement();
+      me.x += m.x; me.z += m.z;
+      if (dt > 0) { // do not walk on the spot against a wall
+        const real = Math.hypot(m.x, m.z) / dt, want = Math.hypot(s.vx, s.vz);
+        if (want > 0.01 && real < want * 0.6) { s.vx = m.x / dt; s.vz = m.z / dt; }
+      }
+    }
+
+    const level = changeLevel(me); // halfway down the stairs
+    if (level) { me.x = level.x; me.z = level.z; if (live.route[0] && Math.hypot(live.route[0].x - me.x, live.route[0].z - me.z) < 0.5) live.route.shift(); }
+  };
+
   useEffect(() => () => { world.removeCharacterController(controller); }, [world, controller]);
   useEffect(() => bindInput(gl.domElement, toggleMute), [gl]);
   useEffect(() => {
@@ -79,45 +113,24 @@ export function Player() {
     }
     s.was = false; s.occasion = '';
     if (get().panel === 'closet') live.me.yaw = live.me.look = mirrorYaw(dt);
-    if (live.correct) { me.x = live.correct.x; me.z = live.correct.z; live.correct = null; }
+    if (live.correct) { me.x = live.correct.x; me.z = live.correct.z; live.placed = live.correct.n; live.correct = null; }
 
     me.look = wrap(me.look - input.dx * 0.0021);
     me.pitch = THREE.MathUtils.clamp(me.pitch - input.dy * 0.0021, -1.45, 1.4);
     input.dx = input.dy = 0;
     const a = axis();
-    const goal = live.route[0];
-    if (goal) { // test autopilot: look at the next waypoint and walk
-      const [gx, gz] = [goal.x - me.x, goal.z - me.z];
-      if (Math.hypot(gx, gz) < 0.18) live.route.shift();
-      else if (Math.hypot(gx, gz) > 20 && sameFlight(me, goal)) { me.x = goal.x; me.z = goal.z; live.route.shift(); }
-      else { me.look = lerpAngle(me.look, Math.atan2(gx, gz), k(14)); a.z = Math.cos(wrap(Math.atan2(gx, gz) - me.look)) > 0.9 ? 1 : 0; a.x = 0; a.hurry = true; }
-    }
 
     // Walking away from the pet ends the stroking, like getting up ends sitting.
-    if (live.busy.me && (a.x || a.z) && performance.now() - s.stood > 600) { s.stood = performance.now(); stopAll(); }
+    if (live.busy.me && (a.x || a.z || live.route[0]) && performance.now() - s.stood > 600) { s.stood = performance.now(); stopAll(); }
 
-    // Forward is (sin look, cos look); right is a quarter turn clockwise from above.
-    const f = [Math.sin(me.look), Math.cos(me.look)] as const, r = [-Math.cos(me.look), Math.sin(me.look)] as const;
-    const len = Math.hypot(a.x, a.z) || 1, top = (a.hurry ? HURRY_SPEED : WALK_SPEED) * walkFactor(get().life?.needs.energy ?? 100);
-    const wx = ((f[0] * a.z + r[0] * a.x) / len) * top, wz = ((f[1] * a.z + r[1] * a.x) / len) * top;
-    s.vx += (wx - s.vx) * k(10); s.vz += (wz - s.vz) * k(10);
-    if (Math.hypot(s.vx, s.vz) < 0.01) s.vx = s.vz = 0;
-
-    const col = collider.current;
-    if (col) {
-      col.setTranslation({ x: me.x, y: HALF + R + 0.05, z: me.z });
-      controller.computeColliderMovement(col, { x: s.vx * dt, y: 0, z: s.vz * dt });
-      const m = controller.computedMovement();
-      me.x += m.x; me.z += m.z;
-      if (dt > 0) { // do not walk on the spot against a wall
-        const real = Math.hypot(m.x, m.z) / dt, want = Math.hypot(s.vx, s.vz);
-        if (want > 0.01 && real < want * 0.6) { s.vx = m.x / dt; s.vz = m.z / dt; }
-      }
+    // A slow computer draws fewer pictures, but walks just as fast: the time since the last one is walked in short steps.
+    const time = Math.min(raw, 0.25), steps = Math.max(1, Math.ceil(time / 0.05 - 0.01));
+    const now = performance.now();
+    for (let n = 1; n <= steps; n++) {
+      walk(time / steps, { ...a });
+      me.y = floorY(me.x, me.z);
+      if (n < steps) sendMove(now - (1 - n / steps) * time * 1000); // the way around a corner, not a line straight through it
     }
-
-    const level = changeLevel(me); // halfway down the stairs
-    if (level) { me.x = level.x; me.z = level.z; if (live.route[0] && Math.hypot(live.route[0].x - me.x, live.route[0].z - me.z) < 0.5) live.route.shift(); }
-    me.y = floorY(me.x, me.z);
 
     // The body faces where it walks. Going backwards it faces forwards and steps back.
     const ground = Math.hypot(s.vx, s.vz);
@@ -136,7 +149,7 @@ export function Player() {
         if (Math.abs(off) < 0.05) s.turning = false;
       }
     }
-    sendMove(performance.now());
+    sendMove(now);
 
     s.bob += ground * dt * 5.2;
     const eye = body?.eyeHeight ?? 1.6;

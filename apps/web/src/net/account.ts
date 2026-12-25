@@ -1,10 +1,14 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 export const SERVER = (import.meta.env.VITE_SERVER_URL as string | undefined) || 'http://localhost:2567';
+/** Where to knock when the house server is asleep. Only where it is hosted in a way that lets it sleep. */
+const WAKE = import.meta.env.VITE_WAKE_URL as string | undefined;
 const URL_ = import.meta.env.VITE_SUPABASE_URL as string | undefined, KEY = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
 const LOCAL = 's2t.session';
 /** Without Supabase the server's own stand-in is used, which works on a developer's machine only. */
 export const isLocal = !URL_ || !KEY;
+/** No accounts yet: this browser keeps a secret key, and that key is the person. */
+export const isGuest = isLocal && import.meta.env.VITE_GUESTS === '1';
 
 let client: Promise<SupabaseClient> | null = null;
 const supabase = () => (client ??= import('@supabase/supabase-js').then((m) => m.createClient(URL_!, KEY!)));
@@ -18,20 +22,32 @@ const MESSAGES: Record<string, string> = {
   bad_request: 'Please check what you filled in, and confirm that you are 18 or over.',
 };
 
+let waking: Promise<number | null> | null = null;
+/** Asks the server since when it has been up, and wakes it when it does not answer. Null when it cannot be reached. */
+export const wake = (): Promise<number | null> => (waking ??= (async () => {
+  const up = () => fetch(`${SERVER}/api/health`, { cache: 'no-store', signal: AbortSignal.timeout(5000) }).then(async (r) => (r.ok ? ((await r.json()) as { since: number }).since : null), () => null);
+  const since = await up();
+  if (since !== null || !WAKE) return since;
+  return (await fetch(WAKE, { method: 'POST' }).then((r) => r.ok, () => false)) ? up() : null;
+})().finally(() => { waking = null; }));
+
 export async function token(): Promise<string | null> {
   if (isLocal) return localStorage.getItem(LOCAL);
   return (await (await supabase()).auth.getSession()).data.session?.access_token ?? null;
 }
 export async function api<T>(path: string, body: unknown = {}): Promise<T> {
+  const send = async () => fetch(`${SERVER}/api/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${(await token()) ?? ''}` }, body: JSON.stringify(body) });
   let r: Response;
   try {
-    r = await fetch(`${SERVER}/api/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${(await token()) ?? ''}` }, body: JSON.stringify(body) });
+    r = await send().catch(async (e: unknown) => { if (WAKE && (await wake()) !== null) return send(); throw e; });
   } catch { throw new Error('The house server did not answer. Check your connection and try again.'); }
   const j = (await r.json().catch(() => ({}))) as T & { error?: string };
   if (!r.ok) throw Object.assign(new Error(MESSAGES[j.error ?? ''] ?? 'Something went wrong. Please try again.'), { kind: j.error });
   return j;
 }
 
+/** Makes this browser somebody, the first time it creates or joins a home. */
+export async function beSomebody(): Promise<void> { if (isGuest && !(await token())) localStorage.setItem(LOCAL, (await api<{ token: string }>('guest')).token); }
 /** Signs in at once locally. With Supabase a link is sent, and the person comes back through it. */
 export async function signIn(email: string): Promise<'in' | 'link_sent'> {
   if (isLocal) { localStorage.setItem(LOCAL, (await api<{ token: string }>('sign-in', { email })).token); return 'in'; }

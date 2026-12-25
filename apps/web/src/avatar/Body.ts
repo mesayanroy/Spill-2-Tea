@@ -130,7 +130,7 @@ export class Body {
     this.root.position.set(d.x, rest ? 0 : floorY(d.x, d.z) + (d.lift ?? 0), d.z);
     this.root.quaternion.setFromAxisAngle(UP, d.yaw);
     if (d.tilt) this.root.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(Z, -d.tilt));
-    if (s > 0 && this.lastRest) this.settle(this.lastRest, s, d.pose?.push);
+    if (s > 0 && this.lastRest) this.settle(this.lastRest, s, d.pose);
     this.root.updateMatrixWorld(true);
     if (d.step && w > 0) this.sway(d.step, w);
     if (d.pose?.crouch) this.crouch(d.pose.crouch * w);
@@ -183,20 +183,23 @@ export class Body {
   private heading = 0;
 
   /** Puts the hips on the cushion and, when sitting, the feet on the floor. */
-  private settle(r: Rest, s: number, push?: number) {
+  private settle(r: Rest, s: number, pose?: RolePose | null) {
+    const { push, slide, pedal } = pose ?? {};
     const q = new THREE.Quaternion().setFromAxisAngle(UP, r.yaw), roll = r.roll ?? 0;
     if (r.kind === 'lie') q.multiply(new THREE.Quaternion().setFromAxisAngle(Z, -THREE.MathUtils.degToRad(roll))).multiply(new THREE.Quaternion().setFromAxisAngle(X, -Math.PI / 2));
     this.root.quaternion.slerp(q, s);
     this.root.updateMatrixWorld(true);
     const rise = r.kind === 'sit' ? 0.095 : 0.1 + 0.06 * Math.abs(Math.sin(THREE.MathUtils.degToRad(roll)));
-    const want = vec(r.at).setY(r.at[1] + rise), shift = want.sub(this.rig.at('Bip01 Pelvis')).multiplyScalar(s);
+    const want = vec(r.at).setY(r.at[1] + rise), ahead = new THREE.Vector3(Math.sin(r.yaw), 0, Math.cos(r.yaw)), shift = want.addScaledVector(ahead, -(slide ?? 0)).sub(this.rig.at('Bip01 Pelvis')).multiplyScalar(s);
     this.root.position.add(shift);
     this.root.updateMatrixWorld(true);
     if (r.kind !== 'sit') return;
-    const ahead = new THREE.Vector3(Math.sin(r.yaw), 0, Math.cos(r.yaw)), left = new THREE.Vector3(ahead.z, 0, -ahead.x);
+    const left = new THREE.Vector3(ahead.z, 0, -ahead.x);
     for (const side of ['L', 'R'] as const) {
       const hip = this.rig.at(`Bip01 ${side} Thigh`), foot = hip.clone().addScaledVector(ahead, 0.44).addScaledVector(left, side === 'L' ? 0.02 : -0.02).setY(this.rig.ankle);
       if (push !== undefined) foot.addScaledVector(ahead, 0.02 + 0.3 * push).setY(0.42);
+      if (slide !== undefined) foot.addScaledVector(ahead, 0.04 + slide).setY(0.36);
+      if (pedal !== undefined) { const a = (pedal + (side === 'L' ? 0.5 : 0)) * Math.PI * 2; foot.addScaledVector(ahead, 0.15 * Math.sin(a) - 0.19).setY(0.4 + 0.15 * Math.cos(a)); }
       this.rig.reach(`Bip01 ${side} Thigh`, `Bip01 ${side} Calf`, `Bip01 ${side} Foot`, this.rig.at(`Bip01 ${side} Foot`).lerp(foot, s), ahead.clone().setY(0.35), true);
       this.flatFoot(side, s);
     }

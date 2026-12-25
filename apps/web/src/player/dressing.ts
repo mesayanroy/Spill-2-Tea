@@ -44,7 +44,9 @@ export function dressing(camera: THREE.PerspectiveCamera, me: Body | null, dt: n
   camera.lookAt(live.me.x, at, live.me.z);
   const fov = THREE.MathUtils.lerp(THREE.MathUtils.clamp(2 * THREE.MathUtils.radToDeg(Math.atan(1.02 / far)), 48, 78), 32, s.near);
   camera.fov = fov; camera.near = 0.06;
-  if (innerWidth > 760) camera.setViewOffset(innerWidth, innerHeight, innerWidth * 0.17, 0, innerWidth, innerHeight); else camera.setViewOffset(innerWidth, innerHeight, 0, innerHeight * 0.22, innerWidth, innerHeight);
+  // The panel covers the right side, or the lower half of an upright phone (see .sheet.side): stand in the middle of what is left.
+  const upright = innerWidth <= 760 && innerHeight >= innerWidth;
+  if (!upright) camera.setViewOffset(innerWidth, innerHeight, Math.min(400, innerWidth * 0.62) / 2 + 8, 0, innerWidth, innerHeight); else camera.setViewOffset(innerWidth, innerHeight, 0, innerHeight * 0.22, innerWidth, innerHeight);
   camera.updateProjectionMatrix();
   return true;
 }

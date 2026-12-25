@@ -29,7 +29,11 @@ export const MoveMsg = z.object({
   motion: z.enum(MOTIONS), speed: z.number().finite().min(-4).max(4),
   /** Sender's clock in milliseconds, for smooth playback on the other side. */
   t: z.number().finite().min(0).max(1e13),
+  /** Number of the last `Placed` they have followed. Steps from before it no longer count. */
+  n: z.number().int().min(0).max(1e9).default(0),
 });
+/** The server put someone somewhere. */
+export type Placed = { x: number; z: number; n: number };
 export type MoveMsg = z.infer<typeof MoveMsg>;
 
 export const ChatMsg = z.object({ text: z.string().trim().min(1).max(500) });
@@ -48,6 +52,8 @@ export type PlayerView = {
   carry: string; busy: string;
   /** A `Look`, as text. */
   outfit: string;
+  /** Their own part of the world, like "Asia/Kolkata", for the clock on the wall. */
+  tz: string;
 };
 /** A gift or a dish somewhere in the house. `place` is an object id, or empty while someone carries it. */
 export type ThingKind = 'gift' | 'dish' | 'note' | 'item';
@@ -98,6 +104,8 @@ export const Wish = {
   cook_step: z.object({ step: z.number().int().min(0).max(20), score: z.number().finite().min(0).max(1) }),
   mood: z.object({ mood: z.enum(['rough', 'fine', 'good']) }),
   admit: z.object({ id, yes: z.boolean() }),
+  /** Whether it may rain at home now and then. */
+  weather: z.object({ rain: z.boolean() }),
 } as const;
 export type WishName = keyof typeof Wish;
 export type WishOf<K extends WishName> = z.infer<(typeof Wish)[K]>;

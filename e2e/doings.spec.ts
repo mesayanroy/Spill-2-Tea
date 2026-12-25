@@ -1,5 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
-import { DOINGS, OBJECTS, doing, objectById, spotOf, toHouse, type DoingId } from '@s2t/shared';
+import { expect, test, type Browser, type Page } from '@playwright/test';
+import { DOINGS, OBJECTS, doing, objectById, spotOf, toHouse, type DoingId, type SharedDoing as Shared } from '@s2t/shared';
 import { couple, face, free, photo, pick, snap, together, walkTo } from './helpers';
 
 type Live = { live: { busy: { me: string }; on: Map<string, boolean>; seat: { me: string } } };
@@ -79,10 +79,10 @@ test('both stairs lead to the gym, and the other one sees it', async ({ browser 
   await b.keyboard.up('w');
 });
 
-test('what has a version for two can be shared', async ({ browser }) => {
-  test.setTimeout(300_000);
+/** Asks, waits for the yes, looks, and lets go, for one thing after another. */
+async function shareAll(browser: Browser, list: readonly (readonly [Shared, string])[]) {
   const { a, b } = await couple(browser, process.env.SHOTS ? 'full' : 'lite');
-  for (const [what, id] of [['bath', 'bathtub'], ['brush_teeth', 'double_basin'], ['fold', 'fold_table'], ['stretch', 'yoga_mats'], ['sit_quietly', 'temple_seat'], ['watch', 'sofa_main'], ['stargaze', 'telescope'], ['swing', 'jhula'], ['run', 'treadmills'], ['squat', 'squat_rack'], ['bench', 'bench_press'], ['curl', 'dumbbells']] as const) {
+  for (const [what, id] of list) {
     await Promise.all([walkTo(a, ...before(id, -1)), walkTo(b, ...before(id, 1))]);
     await pick(a, 'e', middle(id), DOINGS[what].together.label);
     await expect(b.getByTestId('asked')).toBeVisible();
@@ -94,4 +94,12 @@ test('what has a version for two can be shared', async ({ browser }) => {
     await Promise.all([free(a), free(b)]);
   }
   await face(a, 0, 0);
+}
+test('what has a version for two can be shared', async ({ browser }) => {
+  test.setTimeout(300_000);
+  await shareAll(browser, [['bath', 'bathtub'], ['brush_teeth', 'double_basin'], ['fold', 'fold_table'], ['stretch', 'yoga_mats'], ['sit_quietly', 'temple_seat'], ['watch', 'sofa_main'], ['stargaze', 'telescope'], ['swing', 'jhula'], ['barre', 'barre']]);
+});
+test('they train together on everything in the gym', async ({ browser }) => {
+  test.setTimeout(300_000);
+  await shareAll(browser, [['run', 'treadmills'], ['squat', 'squat_rack'], ['bench', 'bench_press'], ['curl', 'dumbbells'], ['deadlift', 'deadlift_bar'], ['swing_bell', 'kettlebells'], ['cycle', 'bikes'], ['box', 'punch_bag']]);
 });

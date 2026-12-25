@@ -7,7 +7,7 @@ const steel = () => paint('#c3c8ca', 0.25, 0.9), frame = () => paint('#2d3033', 
 /** A plate stands on its edge, with its axis along x. */
 const plate = (k: Kit, r: number, x: number, y: number, z: number, t = 0.045) => { k.put(rubber(), new THREE.CylinderGeometry(r, r, t, 36), [x, y, z], [0, 0, Math.PI / 2]); k.put(paint('#c4703f', 0.5), new THREE.TorusGeometry(r * 0.62, 0.008, 8, 36), [x + Math.sign(x) * (t / 2), y, z], [0, Math.PI / 2, 0]); };
 /** A bar with its plates, centred on the origin along x. */
-export const barbell = (k: Kit, y = 0, z = 0) => { k.put(steel(), new THREE.CylinderGeometry(0.014, 0.014, 1.7, 14), [0, y, z], [0, 0, Math.PI / 2]); for (const s of [-1, 1]) { plate(k, 0.2, s * 0.68, y, z); plate(k, 0.15, s * 0.735, y, z); } };
+export const barbell = (k: Kit, y = 0, z = 0) => { k.put(steel(), new THREE.CylinderGeometry(0.014, 0.014, 2.04, 14), [0, y, z], [0, 0, Math.PI / 2]); for (const s of [-1, 1]) { k.put(steel(), new THREE.CylinderGeometry(0.03, 0.03, 0.02, 18), [s * 0.8, y, z], [0, 0, Math.PI / 2]); plate(k, 0.22, s * 0.835, y, z); plate(k, 0.22, s * 0.885, y, z); plate(k, 0.15, s * 0.935, y, z); } };
 export const dumbbell = (k: Kit, x = 0, y = 0, z = 0, r = 0.05) => { k.put(steel(), new THREE.CylinderGeometry(0.014, 0.014, 0.2, 12), [x, y, z], [0, 0, Math.PI / 2]); for (const s of [-1, 1]) k.put(rubber(), new THREE.CylinderGeometry(r, r, 0.07, 6), [x + s * 0.09, y, z], [0, 0, Math.PI / 2]); };
 const stack = (k: Kit, x: number, z: number, h: number) => { for (let i = 0; i < 12; i++) k.box(rubber(), 0.26, 0.05, 0.12, [x, 0.1 + i * 0.056, z], 0.005); for (const s of [-1, 1]) k.rod(steel(), 0.009, h - 0.1, [x + s * 0.08, 0.05, z]); };
 

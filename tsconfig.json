@@ -18,5 +18,5 @@
     "incremental": true,
     "tsBuildInfoFile": "node_modules/.cache/tsbuildinfo"
   },
-  "include": ["apps/*/src", "apps/web/vite.config.ts", "packages/*/src", "packages/*/test", "scripts", "e2e", "*.config.ts"]
+  "include": ["api", "apps/*/src", "apps/web/vite.config.ts", "packages/*/src", "packages/*/test", "scripts", "e2e", "*.config.ts"]
 }

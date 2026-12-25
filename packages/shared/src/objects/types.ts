@@ -9,7 +9,9 @@ export type ModelKind = 'sofa' | 'bed' | 'table' | 'chair' | 'desk' | 'counter' 
   | 'shoe_rack' | 'plant' | 'planter' | 'piano' | 'easel' | 'mats' | 'pet_house' | 'bowls' | 'swing' | 'telescope' | 'toaster' | 'rack' | 'picture' | 'fold_table' | 'switch' | 'curtain'
   | 'treadmill' | 'dumbbells' | 'squat_rack' | 'bench_press' | 'leg_press' | 'chest_press' | 'cable' | 'dishwasher' | 'table_set' | 'candles' | 'party_lights'
   | 'turf' | 'court' | 'goal' | 'hoop' | 'scoreboard' | 'film_screen' | 'projector'
-  | 'hooks' | 'towel_rail' | 'utensils' | 'cabinet' | 'drying_rack' | 'speaker' | 'safe' | 'cushion' | 'small_fridge' | 'tripod';
+  | 'clock' | 'hooks' | 'towel_rail' | 'utensils' | 'cabinet' | 'drying_rack' | 'speaker' | 'safe' | 'cushion' | 'small_fridge' | 'tripod'
+  | 'platform' | 'barbell' | 'plate_tree' | 'kettlebells' | 'bikes' | 'rower' | 'punch_bag' | 'gym_balls' | 'water_cooler' | 'lockers' | 'poster'
+  | 'barre' | 'garland' | 'gramophone' | 'boxes' | 'crates' | 'ladder' | 'suitcases' | 'bicycle' | 'brooms' | 'umbrellas' | 'wall_shelf' | 'stool' | 'guitar';
 export type ModelRef = { kind: ModelKind; size: Vec3; colour?: string; wood?: 'oak' | 'walnut' };
 
 /**

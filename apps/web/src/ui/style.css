@@ -3,7 +3,7 @@
   font-family: 'Figtree Variable', system-ui, sans-serif; color: var(--ink); background: var(--ink);
 }
 * { box-sizing: border-box; }
-html, body, #root { height: 100%; margin: 0; }
+html, body, #root { height: 100%; height: 100dvh; margin: 0; }
 body { overflow: hidden; }
 h1, h2 { font-family: 'Young Serif', serif; font-weight: 400; margin: 0; }
 button, input { font: inherit; color: inherit; }
@@ -42,12 +42,13 @@ canvas { display: block; }
 .roomname { position: absolute; left: 0; right: 0; top: 14%; text-align: center; font-family: 'Young Serif', serif; font-size: 1.7rem; opacity: 0; animation: name 3.2s ease-out; }
 @keyframes name { 0% { opacity: 0; } 15%, 65% { opacity: 1; } 100% { opacity: 0; } }
 .status { position: absolute; top: 1rem; right: 1rem; text-align: right; display: grid; gap: 0.4rem; justify-items: end; }
-.status p { margin: 0; }
+.status p { margin: 0; } .times { font-size: 0.85rem; line-height: 1.45; opacity: 0.85; font-variant-numeric: tabular-nums; }
 .status button { border: 0; padding: 0; text-shadow: inherit; opacity: 0.85; }
 .warn { color: var(--lamp); }
 .invite { position: absolute; left: 1rem; top: 1rem; background: var(--milk); color: var(--ink); text-shadow: none; padding: 0.9rem 1.2rem; border-radius: 6px; }
 .invite p { margin: 0; }
 .invite strong { display: block; font-size: 2rem; letter-spacing: 0.16em; line-height: 1.3; }
+.invite button:not(.primary) { margin-top: 0.4rem; } .invite .choices button { margin-top: 0; }
 .hint { position: absolute; left: 0; right: 0; top: 44%; text-align: center; margin: 0; }
 .help { position: absolute; left: 1rem; bottom: 1rem; margin: 0; display: grid; grid-template-columns: auto auto; gap: 0.15rem 0.9rem; background: rgb(27 35 51 / 0.72); padding: 0.7rem 1rem; border-radius: 6px; text-shadow: none; }
 .help dt { font-weight: 700; } .help dd { margin: 0; }
@@ -148,7 +149,53 @@ kbd { font: inherit; font-weight: 700; border: 1px solid currentColor; border-ra
 .sheet .field input { font: inherit; font-weight: 400; border: 1px solid #b9ad9a; border-radius: 6px; padding: 0.5rem 0.6rem; background: #fff; }
 .sheet .check { display: flex; align-items: center; gap: 0.6rem; }
 .sheet .person { display: grid; justify-items: center; text-align: center; font-size: 0.8rem; line-height: 1.2; padding: 0.3rem; border: 2px solid transparent; border-radius: 8px; cursor: pointer; align-content: start; position: relative; } .sheet .person.on { border-color: var(--ink); background: #fff; }
-@media (max-width: 760px) { .sheet.side { top: auto; left: 0.5rem; right: 0.5rem; bottom: 0.5rem; width: auto; height: 56vh; } }
+@media (max-width: 760px) and (orientation: portrait) { .sheet.side { top: auto; left: 0.5rem; right: 0.5rem; bottom: 0.5rem; width: auto; height: 56vh; } }
+/* A low window: the panel stays at the side, and its frame gives way so the choices keep their room. */
+@media (max-height: 560px) {
+  .sheet.side { top: 0.4rem; right: 0.4rem; bottom: 0.4rem; padding: 0.5rem 0.9rem 0.6rem; width: min(25rem, 62vw); } .sheet.side header button { padding: 0.2rem 0.6rem; } .sheet.side h2 { font-size: 1.1rem; }
+  .sheet.side .tabs { flex-wrap: nowrap; overflow-x: auto; margin: 0.35rem 0 0; padding-bottom: 0.25rem; } .sheet.side .tabs button { flex: none; padding: 0.15rem 0.55rem; font-size: 0.85rem; }
+  .sheet.side footer { grid-template-columns: 1fr auto; align-items: center; padding-top: 0.35rem; } .sheet.side footer .slide { grid-template-columns: auto 1fr; margin: 0; } .sheet.side footer button { padding: 0.3rem 0.8rem; }
+}
 .game { position: absolute; left: 50%; bottom: 12%; transform: translateX(-50%); width: min(36rem, 80vw); text-align: center; }
 .game p { margin: 0 0 0.3rem; } .game .said { font-family: 'Young Serif', serif; font-size: 1.35rem; min-height: 1.8rem; }
 .strength { position: relative; width: min(24rem, 80vw); margin: 0 auto; height: 1rem; border-radius: 6px; background: rgb(27 35 51 / 0.65); overflow: hidden; } .strength i { position: absolute; inset: 0 auto 0 0; background: var(--lamp); opacity: 0.85; } .strength b { position: absolute; z-index: 1; top: 0; bottom: 0; background: rgb(127 163 111 / 0.7); border: solid #cfe6c2; border-width: 0 2px; }
+
+/* Fingers on glass. Two pads for the thumbs, and buttons that say what they do. */
+html, body { overscroll-behavior: none; }
+.glass { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+.glass section, .glass .invite, .glass .asked { touch-action: manipulation; }
+.glass kbd { display: none; }
+.glass input, .glass textarea { font-size: 16px; -webkit-user-select: text; user-select: text; }
+.walkpad, .lookpad { position: absolute; top: 0; bottom: 0; pointer-events: auto; touch-action: none; }
+.walkpad { left: 0; width: 42%; } .lookpad { right: 0; width: 58%; } .lookpad.full { width: 100%; }
+@media (pointer: coarse) { input, textarea, select { font-size: 16px; } }
+.stick { position: absolute; left: calc(max(1.2rem, env(safe-area-inset-left)) + 60px); top: calc(100% - max(1.2rem, env(safe-area-inset-bottom)) - 60px); width: 120px; height: 120px; margin: -60px; border-radius: 50%; border: 2px solid rgb(246 239 228 / 0.55); background: rgb(27 35 51 / 0.28); display: grid; place-items: center; pointer-events: none; opacity: 0.75; }
+.stick.on { opacity: 1; } .stick i { width: 52px; height: 52px; border-radius: 50%; background: rgb(246 239 228 / 0.85); }
+.keys { position: absolute; display: flex; gap: 0.55rem; pointer-events: none; }
+.keys .key { min-height: 46px; min-width: 46px; padding: 0.35rem 1rem; border: 1px solid rgb(246 239 228 / 0.45); border-radius: 23px; background: rgb(27 35 51 / 0.72); color: var(--milk); text-shadow: none; font-weight: 600; touch-action: none; line-height: 1.15; }
+.keys .key:active { background: var(--milk); color: var(--ink); }
+.keys.menu { left: max(0.8rem, env(safe-area-inset-left)); top: 0.7rem; } .keys.menu .key { font-size: 0.88rem; padding-inline: 0.85rem; }
+.keys.right { right: max(0.9rem, env(safe-area-inset-right)); bottom: max(0.9rem, env(safe-area-inset-bottom)); flex-direction: column; align-items: flex-end; }
+.keys .key small { display: block; font-weight: 400; opacity: 0.8; font-size: 0.74rem; }
+.keys .main { min-height: 64px; min-width: 7.5rem; max-width: 15rem; border-radius: 32px; background: var(--lamp); color: var(--ink); border-color: var(--lamp); }
+.keys .big { min-width: 96px; min-height: 96px; border-radius: 50%; font-size: 1.15rem; } .keys .love { background: var(--hibiscus); border-color: var(--hibiscus); } .keys .wide { min-width: 7.5rem; min-height: 56px; }
+.keys .stop { background: var(--milk); color: var(--ink); }
+.thumbs { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(24rem, 52vw); background: var(--milk); color: var(--ink); text-shadow: none; border-radius: 8px; padding: 0.8rem 1.1rem 1rem; pointer-events: auto; }
+.thumbs p { margin: 0 0 0.45rem; line-height: 1.35; } .thumbs button { min-height: 44px; }
+.glass .turn { display: none; }
+@media (orientation: portrait) and (max-width: 600px) { .glass .turn { position: absolute; inset: 0; z-index: 4; display: grid; place-content: center; justify-items: center; gap: 0.9rem; padding: 1.5rem; text-align: center; background: var(--ink); pointer-events: auto; text-shadow: none; } .turn p { margin: 0; font-family: 'Young Serif', serif; font-size: 1.6rem; } }
+.glass .status { top: 0.7rem; right: max(0.9rem, env(safe-area-inset-right)); font-size: 0.85rem; gap: 0.15rem; } .glass .life { top: 0.7rem; width: min(14rem, 26vw); } .glass .life p { font-size: 0.8rem; }
+.glass .invite { top: 4.1rem; left: max(0.8rem, env(safe-area-inset-left)); padding: 0.6rem 0.9rem; z-index: 1; } .glass .invite strong { font-size: 1.6rem; } .glass .invite small { max-width: 14rem; line-height: 1.25; } .glass .invite button, .glass .asked button { min-height: 44px; }
+.glass .asked { bottom: 12%; z-index: 2; } .glass .reps { bottom: 8%; } .glass .game { bottom: 6%; width: 50vw; } .glass .strength { width: 48vw; }
+.glass .cook { top: 4.2rem; width: min(30rem, 56vw); padding: 0.5rem 0.9rem; }
+.glass .ring { inset: 0; pointer-events: auto; display: flex; flex-wrap: wrap; justify-content: center; align-content: safe center; gap: 0.6rem; padding: 0.8rem max(1rem, env(safe-area-inset-right)) 0.8rem max(1rem, env(safe-area-inset-left)); overflow-y: auto; touch-action: pan-y; background: rgb(27 35 51 / 0.66); z-index: 3; }
+.glass .ring button { position: static; transform: none; min-height: 48px; padding: 0.4rem 1.1rem; } .glass .ring .hub { flex-basis: 100%; border: 0; min-height: 44px; padding: 0.1rem; } .glass .ring .hub::after { content: 'close'; font: 0.85rem 'Figtree Variable', sans-serif; margin-left: 0.8rem; opacity: 0.8; text-decoration: underline; }
+.glass .sheet:not(.side) { top: calc(var(--seen-top, 0px) + var(--seen, 100vh) / 2); max-height: calc(var(--seen, 100vh) - 0.8rem); padding: 0.7rem 1.1rem 1rem; } .glass .sheet header button { min-height: 42px; }
+.glass .chat { top: calc(var(--seen-top, 0px) + 0.4rem); bottom: auto; right: max(0.6rem, env(safe-area-inset-right)); height: min(28rem, calc(var(--seen, 100vh) - 0.8rem)); z-index: 3; } .glass .chat header { padding: 0.3rem 0.8rem; } .glass .chat form { padding: 0.5rem; } .glass .lines p button { opacity: 0.8; }
+.glass .command { top: calc(var(--seen-top, 0px) + 0.6rem); bottom: auto; z-index: 3; pointer-events: auto; touch-action: manipulation; } .glass .command li { padding: 0.45rem 0.85rem; }
+@media (max-height: 460px) { .glass .roomname { top: 20%; font-size: 1.4rem; } .glass .sheet h2 { font-size: 1.25rem; } .glass .tabs { flex-wrap: nowrap; overflow-x: auto; } .glass .tabs button { flex: none; min-height: 38px; } .glass .keys .big { min-width: 84px; min-height: 84px; } }
+.keys svg { display: block; margin: 0 -0.2rem; } .thumbs .choices { display: flex; gap: 0.6rem; margin: 0.2rem 0 0; }
+.glass:has(.cook) .roomname, .glass:has(.thumbs) .roomname { display: none; }
+@media (max-width: 800px) { .glass .life { left: 64%; } }
+.glass .status { z-index: 1; } .glass .status button { min-height: 34px; padding: 0.2rem 0 0.2rem 2rem; opacity: 1; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: rgb(246 239 228 / 0.5); }
+.glass .sheet { z-index: 3; }

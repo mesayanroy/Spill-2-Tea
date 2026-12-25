@@ -1,0 +1,11 @@
+{
+  "name": "Spill 2 Tea",
+  "short_name": "Spill 2 Tea",
+  "description": "One house. Two cities. A home for couples who live apart.",
+  "start_url": "/",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#1B2333",
+  "theme_color": "#1B2333",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

@@ -1,6 +1,6 @@
 import { ballOf, GAMES, TOLERANCE, places, sweet, type GameId, type GameView, type Result } from '@s2t/shared';
 import { useEffect, useRef, useState } from 'react';
-import { useStore } from '../store';
+import { get, useStore } from '../store';
 import { live } from '../world';
 import { myTurn, onMyWay, powerNow, throwing } from './play';
 
@@ -24,9 +24,10 @@ export function GameHud() {
   if (!g?.kind || busy !== 'play') return null;
   const game = GAMES[g.kind as GameId], mine = myTurn(), my = g.a === me, [us, them] = my ? [g.sa, g.sb] : [g.sb, g.sa], left = game.shots - (g.turn === g.a ? g.na : g.nb);
   const good = throwing(g) ? sweet(places(g.kind as GameId, ballOf(g)).shooter) : 0.62, wide = throwing(g) ? TOLERANCE : 0.16;
+  const glass = get().touch;
   const text = g.over ? (!g.b ? `${us} of ${game.shots}` : us === them ? 'A draw. Nobody has to do the dishes.' : us > them ? 'You won this one' : `${other} won this one`)
-    : g.result ? SAID[g.result as Exclude<Result, ''>] : g.shotAt ? '' : mine && walks ? 'Your ball' : mine ? (throwing(g) ? 'Look at the hoop, hold Space, let go in the green' : 'Look where it should go, hold Space, let go')
-    : g.kind === 'penalties' ? 'In goal: A and D dive, W jumps' : g.kind === 'one_on_one' ? 'Space to jump, just as the ball leaves' : `${other}'s ball`;
+    : g.result ? SAID[g.result as Exclude<Result, ''>] : g.shotAt ? '' : mine && walks ? 'Your ball' : mine ? (throwing(g) ? `Look at the hoop, hold ${glass ? 'Throw' : 'Space'}, let go in the green` : `Look where it should go, hold ${glass ? 'Shoot' : 'Space'}, let go`)
+    : g.kind === 'penalties' ? (glass ? 'In goal: dive or jump' : 'In goal: A and D dive, W jumps') : g.kind === 'one_on_one' ? `${glass ? 'Jump' : 'Space to jump'}, just as the ball leaves` : `${other}'s ball`;
   return (
     <div className="game" data-testid="game">
       <p>{g.b ? <>You <b>{us}</b>, {other} <b>{them}</b></> : <><b>{us}</b> in</>}{!g.over && <span className="quiet"> ({left} {left === 1 ? 'ball' : 'balls'} to go)</span>}</p>

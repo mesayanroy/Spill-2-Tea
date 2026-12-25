@@ -1,14 +1,31 @@
 import type { FloorTex } from '@s2t/shared';
 import * as THREE from 'three';
+import { handheld } from '../quality';
 
-const loader = new THREE.TextureLoader();
 const cache = new Map<string, THREE.Texture>();
+
+/**
+ * One picture of a material. It is unpacked in the background, so nothing stands still while it goes to the graphics chip,
+ * and only once, however many surfaces show it at their own scale. Phones get half the size, a quarter of the memory.
+ */
+const small = handheld() ? 512 : 0, loader = 'createImageBitmap' in globalThis ? new THREE.ImageBitmapLoader().setOptions({ imageOrientation: 'flipY', premultiplyAlpha: 'none', ...(small ? { resizeWidth: small, resizeHeight: small, resizeQuality: 'medium' } : {}) }) : null;
+const pictures = new Map<string, { source: THREE.Source<ImageBitmap | null>; there: boolean; shown: THREE.Texture[] }>();
+function picture(url: string): THREE.Texture {
+  if (!loader) return new THREE.TextureLoader().load(url);
+  let p = pictures.get(url);
+  if (!p) {
+    const made = p = { source: new THREE.Source<ImageBitmap | null>(null), there: false as boolean, shown: [] as THREE.Texture[] }; pictures.set(url, made);
+    loader.load(url, (image) => { made.source.data = image; made.there = true; for (const t of made.shown) t.needsUpdate = true; });
+  }
+  const t = new THREE.Texture(); t.source = p.source; t.flipY = false; p.shown.push(t); if (p.there) t.needsUpdate = true;
+  return t;
+}
 
 function tex(id: string, map: 'color' | 'normal' | 'arm', scale: number): THREE.Texture {
   const key = `${id}/${map}/${scale}`;
   let t = cache.get(key);
   if (!t) {
-    t = loader.load(`/textures/${id}/${map}.webp`);
+    t = picture(`/textures/${id}/${map}.webp`);
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.repeat.setScalar(1 / scale); // UVs are in metres
     t.anisotropy = 8;
@@ -54,7 +71,7 @@ function terrazzo(): THREE.Texture {
 function limeWash(): THREE.Texture {
   const hit = cache.get('limewash');
   if (hit) return hit;
-  const S = 512, c = document.createElement('canvas');
+  const S = 256, c = document.createElement('canvas');
   c.width = c.height = S;
   const g = c.getContext('2d')!, img = g.createImageData(S, S);
   let seed = 11;
@@ -79,6 +96,29 @@ function limeWash(): THREE.Texture {
   t.anisotropy = 8;
   cache.set('limewash', t);
   return t;
+}
+
+/** How hard it rains, for every shader that wants to know, and the time it runs by. */
+export const raining = { value: 0 }, rainTime = { value: 0 };
+/** Beads and runners of rain on window glass. The panes are built in world metres. */
+function dropsOn(m: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
+  m.onBeforeCompile = (s) => {
+    s.uniforms.rainNow = raining; s.uniforms.rainTime = rainTime;
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vPane, vPaneN;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvPane = position; vPaneN = normal;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
+uniform float rainNow, rainTime; varying vec3 vPane, vPaneN;
+float rnd(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float bead(vec2 p) { vec2 i = floor(p), f = fract(p) - 0.5; float n = rnd(i); vec2 o = (vec2(rnd(i + 3.1), rnd(i + 8.7)) - 0.5) * 0.6; float r = 0.1 + 0.2 * n, life = fract(n * 7.0 + rainTime * (0.03 + 0.05 * n)); return step(n, 0.75) * smoothstep(r, r * 0.55, length(f - o)) * smoothstep(0.0, 0.08, life) * (1.0 - smoothstep(0.8, 1.0, life)); }`)
+      .replace('#include <opaque_fragment>', `if (rainNow > 0.0) {
+  vec2 q = abs(vPaneN.y) > 0.5 ? vPane.xz : vec2(abs(vPaneN.x) > 0.5 ? vPane.z : vPane.x, vPane.y);
+  float col = floor(q.x * 11.0), c = rnd(vec2(col, 4.0)), y = q.y + rainTime * (0.12 + 0.3 * c) + sin(q.y * 9.0 + c * 40.0) * 0.02, along = fract(y * 0.55 + c * 9.0);
+  float across = abs(fract(q.x * 11.0 + sin(q.y * 13.0 + c * 20.0) * 0.08) - 0.5), run = step(0.45, c) * smoothstep(0.07, 0.02, across) * smoothstep(0.5, 0.0, along) * 0.7 + step(0.45, c) * smoothstep(0.11, 0.05, length(vec2(across, along * 1.4)));
+  float wet = clamp(bead(q * 42.0) + bead(q * 23.0 + 5.0) * 0.9 + run, 0.0, 1.0) * rainNow;
+  outgoingLight *= 1.0 + 0.7 * wet; diffuseColor.a = mix(diffuseColor.a, 0.5, wet) + 0.05 * rainNow;
+}
+#include <opaque_fragment>`);
+  };
+  return m;
 }
 
 const mats = new Map<string, THREE.MeshStandardMaterial>();
@@ -164,7 +204,7 @@ export const M = {
   get walnut() { return once('walnut', () => pbr('black_walnut_veneer_01', 0.9, { color: '#7d4f33', roughness: 0.75 })); },
   get brass() { return once('brass', () => new THREE.MeshStandardMaterial({ color: '#c79a4b', metalness: 1, roughness: 0.32 })); },
   get iron() { return once('iron', () => new THREE.MeshStandardMaterial({ color: '#2b2d31', metalness: 0.7, roughness: 0.5 })); },
-  get glass() { return once('glass', () => new THREE.MeshStandardMaterial({ color: '#dfeceb', roughness: 0.04, metalness: 0, transparent: true, opacity: 0.13, depthWrite: false })); },
+  get glass() { return once('glass', () => dropsOn(new THREE.MeshStandardMaterial({ color: '#dfeceb', roughness: 0.04, metalness: 0, transparent: true, opacity: 0.13, depthWrite: false }))); },
   get frosted() { return once('frosted', () => new THREE.MeshStandardMaterial({ color: '#eef3f1', roughness: 0.85, transparent: true, opacity: 0.88, emissive: '#dfe9e8', emissiveIntensity: 0.25 })); },
   get mirror() { return once('mirror', () => new THREE.MeshStandardMaterial({ color: '#dfe5e4', metalness: 1, roughness: 0.06 })); },
   get tile() { return once('tile', () => new THREE.MeshStandardMaterial({ color: '#f3efe6', roughness: 0.16 })); },

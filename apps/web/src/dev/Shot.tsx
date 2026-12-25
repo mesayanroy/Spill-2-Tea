@@ -1,13 +1,13 @@
 import { goods } from '../house/goods';
-import { ITEMS, AVATARS, LOOK_START, type Look, HOUSE_SIZE, ROOMS, rectArea, type RoomId } from '@s2t/shared';
+import { HOUR_OF, type Tod, ITEMS, AVATARS, LOOK_START, type Look, HOUSE_SIZE, ROOMS, rectArea, type RoomId } from '@s2t/shared';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Suspense, useEffect, useState } from 'react';
 import type { PerspectiveCamera } from 'three';
 import { useBody } from '../avatar/useBody';
+import { GymMoves } from '../house/GymMoves';
 import { House } from '../house/House';
 import { Sky } from '../house/Sky';
 import { Effects } from '../scene/Effects';
-import { set, type Tod } from '../store';
 import { live } from '../world';
 
 /**
@@ -51,7 +51,7 @@ function Rig({ query }: { query: string }) {
     settle.frames = 0;
   }, [camera, query]);
   useFrame(({ scene }) => {
-    const ready = !!scene.environment && settle.bodies >= settle.wanted;
+    const ready = !!scene.environment && live.sky.ready && settle.bodies >= settle.wanted;
     settle.frames = ready ? settle.frames + 1 : 0;
     if (settle.frames === 45) { // long enough for lamps to fade up and doors to swing
       settle.done++;
@@ -81,12 +81,15 @@ function Person({ id, x, z, yaw, own }: { id: string; x: number; z: number; yaw:
   return body ? <primitive object={body.root} /> : null;
 }
 
+/** `time` is an hour, or dawn, day, golden or night. `rain` goes from 0 to 1. */
+const sky = () => { const t = q.get('time') ?? 'golden'; live.forced.hour = t in HOUR_OF ? HOUR_OF[t as Tod] : Number(t); live.forced.rain = Number(q.get('rain') ?? 0); };
+
 export default function Shot() {
   const [query, setQuery] = useState(location.search);
   useEffect(() => {
     live.me.x = -99;
-    Object.assign(window, { shoot: (next: string) => { q = new URLSearchParams(next); set({ tod: (q.get('time') ?? 'golden') as Tod }); setQuery(next); } });
-    set({ tod: (q.get('time') ?? 'golden') as Tod });
+    Object.assign(window, { shoot: (next: string) => { q = new URLSearchParams(next); sky(); setQuery(next); } });
+    sky();
   }, []);
   const view = q.get('view') ?? '1', { to } = aim(), top = view === 'top';
   const who = (q.get('who') ?? (view === 'avatar' || view === 'face' ? AVATARS[0]!.id : '')).split(',').filter(Boolean);
@@ -100,7 +103,7 @@ export default function Shot() {
         Object.assign(window, { gpu: e ? x.getParameter(e.UNMASKED_RENDERER_WEBGL) as string : 'unknown' });
       }}>
       <Suspense fallback={null}>
-        {top ? <TopView /> : <House all={q.has('all')} />}
+        {top ? <TopView /> : <><House all={q.has('all')} /><GymMoves /></>}
         {q.get('goods') && <Goods how={q.get('goods')!} />}
         {who.map((id, i) => <Person key={id} id={id} x={to[0] + (i - (who.length - 1) / 2) * gap} z={to[2]} yaw={Number(q.get('yaw') ?? 0)} />)}
         <Rig query={query} />

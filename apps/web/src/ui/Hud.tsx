@@ -1,4 +1,4 @@
-import { LEVELS, ROOM_INFO, doing, stairShade, type RoomId } from '@s2t/shared';
+import { LEVELS, ROOM_INFO, clockText, doing, stairShade, type RoomId } from '@s2t/shared';
 import { useEffect, useReducer, useRef, useState, type FormEvent } from 'react';
 import { askLabel, say, unsay, wish } from '../net/session';
 import { look, withPartner } from '../player/focus';
@@ -10,20 +10,29 @@ import { Cooking } from './Cooking';
 import { Command } from '../pet/Command';
 import { GameHud } from '../play/GameHud';
 import { Panels } from './Panels';
+import { Touch } from './Touch';
 import { toggleMute } from '../net/voice';
-import { set, useStore } from '../store';
+import { get, set, tell, useStore } from '../store';
 
 const VOICE = {
   off: 'Voice is off', connecting: 'Voice is connecting', on: 'Mic on', muted: 'Mic muted',
   denied: 'No microphone. You can still listen', unavailable: 'Voice is not set up on this server',
 } as const;
 
+/** Phones hand the link straight to the app you write to each other with. */
+const canSend = () => get().touch && 'share' in navigator;
+function invite(code: string) {
+  const url = `${location.origin}/?code=${code}`;
+  if (canSend()) { void navigator.share({ title: 'Spill 2 Tea', text: 'Come home. I am waiting for you.', url }).catch(() => { /* changed their mind */ }); return; }
+  void navigator.clipboard.writeText(url).then(() => { tell('The link is copied. Send it to your partner.'); }, () => { tell('Could not copy. Send them the code instead.'); });
+}
+
 export function Hud() {
   const s = useStore();
   const [room, setRoom] = useState<RoomId | null>(null);
   useEffect(() => { const t = setInterval(() => setRoom(live.room), 250); return () => clearInterval(t); }, []);
   return (
-    <div className="hud">
+    <div className={s.touch ? 'hud glass' : 'hud'}>
       {!s.ready && <div className="veil"><p>Opening the door…</p></div>}
       <Curtain />
       <Mist />
@@ -31,7 +40,8 @@ export function Hud() {
       <Reps />
       <GameHud />
       <div className="dot" />
-      <Looking />
+      <Touch />
+      {!s.touch && <Looking />}
       <Life />
       <Asking />
       <Command />
@@ -44,6 +54,7 @@ export function Hud() {
         {s.reconnecting && <p className="warn">Reconnecting…</p>}
         <p data-testid="partner">{s.partner ? `${s.partner.name} is ${s.partner.online ? 'home' : s.partner.asleep ? 'asleep' : 'reconnecting'}` : 'Your partner is not home yet'}</p>
         <button data-testid="voice" onClick={toggleMute} disabled={s.voice !== 'on' && s.voice !== 'muted'}>{VOICE[s.voice]}</button>
+        <Times />
       </div>
       {s.door.asking ? (
         <div className="invite" role="alertdialog" aria-label="Someone is at the door">
@@ -54,11 +65,12 @@ export function Hud() {
         <div className="invite">
           <p>Give this code to your partner</p>
           <strong data-testid="code">{s.door.code}</strong>
+          <button onClick={() => { invite(s.door.code!); }}>{canSend() ? 'Send a link' : 'Copy a link with the code'}</button>
           <small>It works once, for 48 hours. You will be asked before anyone comes in.</small>
         </div>
       )}
-      {!s.locked && !s.chatOpen && !s.panel && s.ready && <p className="hint">Click to look around</p>}
-      {s.help && !s.panel && (
+      {!s.touch && !s.locked && !s.chatOpen && !s.panel && s.ready && <p className="hint">Click to look around</p>}
+      {s.help && !s.panel && !s.touch && (
         <dl className="help">
           <dt>W A S D</dt><dd>walk</dd><dt>Mouse</dt><dd>look</dd><dt>Shift</dt><dd>hurry</dd>
           <dt>E</dt><dd>use, hold for more</dd><dt>Q</dt><dd>your partner</dd><dt>X</dt><dd>stop, always</dd>
@@ -92,7 +104,7 @@ function Curtain() {
 
 /** The beat of a set at the gym. Space on the count makes it a clean one. */
 function Reps() {
-  const { moment, busy } = useStore(), what = moment ?? busy ?? '', rep = doing(what)?.rep, spot = live.seat.me.endsWith('/spot');
+  const { moment, busy, touch } = useStore(), what = moment ?? busy ?? '', rep = doing(what)?.rep, spot = live.seat.me.endsWith('/spot');
   const ref = useRef<HTMLDivElement>(null), [n, setN] = useState({ done: 0, clean: 0 });
   useEffect(() => {
     if (!rep) return;
@@ -109,7 +121,7 @@ function Reps() {
     return () => { removeEventListener('keydown', press); cancelAnimationFrame(id); setN({ done: 0, clean: 0 }); };
   }, [rep]);
   if (!rep) return null;
-  return <div className="reps" ref={ref}><i /><p><b>{n.done}</b> {spot ? 'count for them' : <><kbd>Space</kbd> at the top</>}</p>{n.clean > 0 && <small>{n.clean} clean</small>}</div>;
+  return <div className="reps" ref={ref}><i /><p><b>{n.done}</b> {spot ? 'count for them' : touch ? 'press Now at the top' : <><kbd>Space</kbd> at the top</>}</p>{n.clean > 0 && <small>{n.clean} clean</small>}</div>;
 }
 
 /** It gets dark halfway down the stairs, where one level becomes the other. */
@@ -161,19 +173,32 @@ function Life() {
 }
 
 function Asking() {
-  const { asked, waiting } = useStore();
+  const { asked, waiting, touch } = useStore();
   if (asked) return (
     <div className="asked" role="alertdialog" aria-label="A request" data-testid="asked">
       <p>{asked.text}</p>
       <div className="choices"><button className="primary" onClick={() => { wish('answer', { id: asked.id, yes: true }); set({ asked: null }); }}>Yes <kbd>Y</kbd></button><button onClick={() => { wish('answer', { id: asked.id, yes: false }); set({ asked: null }); }}>Not now <kbd>N</kbd></button></div>
     </div>
   );
-  return waiting ? <div className="asked"><p>{askLabel(waiting.action)}? Waiting for their answer. <kbd>X</kbd> never mind</p></div> : null;
+  return waiting ? <div className="asked"><p>{askLabel(waiting.action)}? Waiting for their answer.{!touch && <> <kbd>X</kbd> never mind</>}</p></div> : null;
 }
 
 function Note() {
   const note = useStore((s) => s.note);
   return <div className="note" role="status">{note && <p key={note.id}>{note.text}</p>}</div>;
+}
+
+/** What time it is for the other, and at home. */
+function Times() {
+  const { zones, partner, raining } = useStore(), [, tick] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => { const t = setInterval(tick, 5000); return () => { clearInterval(t); }; }, []);
+  const now = serverNow(), theirs = clockText(now, zones.partner), house = clockText(now, zones.house);
+  return (
+    <p className="times" data-testid="times">
+      {partner && zones.partner !== zones.me && <>{theirs} for {partner.name}<br /></>}
+      {house} at home{raining && ', rain'}
+    </p>
+  );
 }
 
 function Ring() {
@@ -194,12 +219,12 @@ function Ring() {
 }
 
 function Chat() {
-  const { chat, chatOpen, memberId, unread } = useStore();
+  const { chat, chatOpen, memberId, unread, touch } = useStore();
   const [text, setText] = useState('');
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [chat, chatOpen]);
   const send = (e: FormEvent) => { e.preventDefault(); if (text.trim()) say(text.trim()); setText(''); };
-  if (!chatOpen) return <button className="chatbutton" onClick={() => set({ chatOpen: true, unread: 0 })}>{unread ? `${unread} new` : 'Chat'}</button>;
+  if (!chatOpen) return touch ? null : <button className="chatbutton" onClick={() => set({ chatOpen: true, unread: 0 })}>{unread ? `${unread} new` : 'Chat'}</button>;
   return (
     <section className="chat" aria-label="Chat">
       <header><h2>Just the two of you</h2><button onClick={() => set({ chatOpen: false })} aria-label="Close chat">Close</button></header>

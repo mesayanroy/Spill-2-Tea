@@ -5,6 +5,7 @@ export * from './house/walk';
 export * from './house/openings';
 export * from './house/finishes';
 export * from './house/visibility';
+export * from './house/sky';
 export * from './net/protocol';
 export * from './net/interp';
 export * from './net/move';

@@ -9,8 +9,9 @@ const STANDING = [['Hug', 'hug'], ['Long hug', 'long_hug'], ['Kiss on the cheek'
 const LOW = [['Cuddle', 'cuddle'], ['Rest on a shoulder', 'head_on_shoulder'], ['Lie with head in lap', 'lap_rest']] as const;
 const BED = [['Sleep cuddled up', 'sleep'], ['Sleep back to back', 'sleep_back']] as const;
 
-/** Milliseconds from pressing X until each of the two begins to let go. */
-const released: number[] = [];
+/** Milliseconds from pressing X until each of the two begins to let go: whoever pressed it, and the other, a trip over the server away. */
+const released = { own: [] as number[], other: [] as number[] };
+const middle = (n: number[]) => [...n].sort((x, y) => x - y)[Math.floor(n.length / 2)]!;
 async function share(a: Page, b: Page, key: 'q' | 'e', where: [number, number, number?], label: string, id: string, stopper: Page) {
   await pick(a, key, where, label);
   await expect(b.getByTestId('asked')).toBeVisible();
@@ -24,7 +25,7 @@ async function share(a: Page, b: Page, key: 'q' | 'e', where: [number, number, n
     step();
   })));
   const pressed = await stopper.evaluate(() => new Promise<number>((done) => { addEventListener('keydown', () => { done(Date.now()); }, { once: true }); setTimeout(() => { done(0); }, 5000); dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyX', bubbles: true })); }));
-  for (const t of await Promise.all(watch)) released.push(t - pressed);
+  for (const [i, t] of (await Promise.all(watch)).entries()) released[[a, b][i] === stopper ? 'own' : 'other'].push(t - pressed);
   await expect.poll(async () => (await over(a)) && (await over(b)), { timeout: 4000, intervals: [50] }).toBe(true);
 }
 
@@ -49,6 +50,8 @@ test('no is always all right, and every moment for two begins with a yes and end
   for (const [i, [label, id]] of LOW.entries()) await share(a, b, 'e', [21, 7.3, 0.5], label, id, i % 2 ? a : b);
   await Promise.all([walkTo(a, 5.2, 8.2), walkTo(b, 5.2, 9.0)]);
   for (const [i, [label, id]] of BED.entries()) await share(a, b, 'e', [6.8, 8.6, 0.5], label, id, i % 2 ? a : b);
-  console.log(`letting go took at most ${Math.max(...released)} ms, for either person`);
-  expect(Math.max(...released)).toBeLessThan(500);
+  const { own, other } = released;
+  console.log(`letting go: own side ${middle(own)} ms, at most ${Math.max(...own)}; other side ${middle(other)} ms, at most ${Math.max(...other)}`);
+  // Six games may share one graphics chip here, so one slow picture is no fault. Slow in general would be.
+  expect(middle(own)).toBeLessThan(120); expect(middle(other)).toBeLessThan(300); expect(Math.max(...own, ...other)).toBeLessThan(1000);
 });

@@ -1,11 +1,11 @@
-import { CODE_REPLACED, INTERP_DELAY_MS, InterpBuffer, LEVELS_OF_TRUST, PAIRS, TICKS_PER_SEC, itemById, type Asked, type ChatLine, type CookView, type GameView, type Doorstep, type LifeView, type Look, type MoveMsg, type NoteRead, type PairId, type PairView, type PetCard, type PetSays, type PetView, type PlayerView, type Pose, type Reaction, type ThingView, type Unwrapped, type WishName, type WishOf, type WorkResult } from '@s2t/shared';
+import { type Placed, CODE_REPLACED, INTERP_DELAY_MS, InterpBuffer, LEVELS_OF_TRUST, PAIRS, TICKS_PER_SEC, itemById, type Asked, type ChatLine, type CookView, type GameView, type Doorstep, type LifeView, type Look, type MoveMsg, type NoteRead, type PairId, type PairView, type PetCard, type PetSays, type PetView, type PlayerView, type Pose, type Reaction, type ThingView, type Unwrapped, type WishName, type WishOf, type WorkResult } from '@s2t/shared';
 import { Client, type Room } from '@colyseus/sdk';
-import { get, set, tell } from '../store';
+import { get, set, tell, unlock } from '../store';
 import { live, serverNow } from '../world';
-import { SERVER, api, forget, signOut, token } from './account';
+import { SERVER, api, beSomebody, forget, isGuest, signOut, token, wake } from './account';
 import { startVoice, stopVoice } from './voice';
 
-type HomeStateView = { players: Map<string, PlayerView>; things: Map<string, Omit<ThingView, 'spot'> & { x: number; y: number; z: number; yaw: number }>; on: Map<string, boolean>; pair?: PairView; cook?: CookView; game?: GameView; pet?: PetView & { bx: number; bz: number } };
+type HomeStateView = { players: Map<string, PlayerView>; things: Map<string, Omit<ThingView, 'spot'> & { x: number; y: number; z: number; yaw: number }>; on: Map<string, boolean>; pair?: PairView; cook?: CookView; game?: GameView; pet?: PetView & { bx: number; bz: number }; tz: string; rain: boolean; rainy: boolean };
 type Room_ = Room<unknown, HomeStateView>;
 
 let room: Room_ | null = null;
@@ -15,22 +15,25 @@ let letGo = { id: '', at: 0 };
 let lastT = -1, lastSent = 0, last = '';
 
 type Person = { name: string; avatar: string };
-const card = (p: Person) => ({ ...p, adult: true, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
+const HERE = Intl.DateTimeFormat().resolvedOptions().timeZone;
+const card = (p: Person) => ({ ...p, adult: true, timeZone: HERE });
 
+const DOOR = isGuest ? 'start' : 'sign_in', GONE = isGuest ? 'This home is no longer here. Create a new one, or ask your partner for their code.' : null;
 /** Finds out where this person belongs: signing in, choosing a home, waiting at the door, or inside. */
 export async function arrive(): Promise<void> {
   try {
-    if (!(await token())) { set({ phase: 'sign_in' }); return; }
+    void wake(); // while the name and the face are being chosen
+    if (!(await token())) { set({ phase: DOOR }); return; }
     const { state } = await api<{ state: 'new' | 'asking' | 'home' }>('me');
     if (state === 'home') await enter();
     else if (state === 'asking') { set({ phase: 'asking' }); setTimeout(() => { if (get().phase === 'asking') void arrive(); }, 1500); }
     else set((s) => ({ phase: 'start', error: s.phase === 'asking' ? 'They did not open the door this time. Ask your partner for the new code.' : s.error }));
   } catch (e) {
-    if ((e as { kind?: string }).kind === 'signed_out') { forget(); set({ phase: 'sign_in', error: null }); } else set({ phase: 'lost', error: (e as Error).message });
+    if ((e as { kind?: string }).kind === 'signed_out') { forget(); set({ phase: DOOR, error: GONE }); } else set({ phase: 'lost', error: (e as Error).message });
   }
 }
-export async function createHome(p: Person): Promise<void> { await api('homes', card(p)); await enter(); }
-export async function joinHome(code: string, p: Person): Promise<void> { await api('homes/join', { ...card(p), code }); await arrive(); }
+export async function createHome(p: Person): Promise<void> { await beSomebody(); await api('homes', card(p)); await enter(); }
+export async function joinHome(code: string, p: Person): Promise<void> { await beSomebody(); await api('homes/join', { ...card(p), code }); await arrive(); }
 export async function leaveAndSignOut(): Promise<void> {
   const r = room;
   room = null;
@@ -41,17 +44,40 @@ export async function leaveAndSignOut(): Promise<void> {
 }
 
 type Seat = Parameters<Client['consumeSeatReservation']>[0];
-export async function enter(): Promise<void> {
-  set({ phase: 'entering', error: null });
+/** `quietly` is for coming back: the house stays on the screen meanwhile. */
+export async function enter(quietly = false): Promise<boolean> {
+  if (!quietly) set({ phase: 'entering', error: null });
   try {
-    const r = await api<{ seat: Seat; memberId: string; name: string }>('enter');
+    upSince = await wake();
+    const r = await api<{ seat: Seat; memberId: string; name: string }>('enter', { timeZone: HERE });
     set({ memberId: r.memberId, name: r.name });
     wire((await new Client(SERVER).consumeSeatReservation(r.seat)) as unknown as Room_, r.memberId);
     void startVoice();
+    return true;
   } catch (e) {
-    if ((e as { kind?: string }).kind === 'signed_out') { forget(); set({ phase: 'sign_in', error: (e as Error).message }); }
-    else set({ phase: 'lost', error: (e as Error).message });
+    if ((e as { kind?: string }).kind === 'signed_out') { forget(); set({ phase: DOOR, error: GONE ?? (e as Error).message, reconnecting: false }); }
+    else if (!quietly) set({ phase: 'lost', error: (e as Error).message });
+    return false;
   }
+}
+/** Since when the server that we are connected to has been up. After a new start it knows nothing of the old connection. */
+let upSince: number | null = null;
+const pause = (ms: number) => new Promise((r) => { setTimeout(r, ms); });
+/** A short drop heals by itself, on the same connection. If the server started anew, or the connection is given up, walk in again. */
+async function dropped(r: Room_): Promise<void> {
+  for (let i = 0; i < 40 && room === r && get().reconnecting; i++, await pause(1500)) {
+    const since = await wake();
+    if (since === null || room !== r || !get().reconnecting) continue;
+    if (since !== upSince) { room = null; void r.leave().catch(() => {}); await back(); }
+    return;
+  }
+}
+async function back(): Promise<void> {
+  stopVoice();
+  set({ reconnecting: true, partner: null, asked: null, waiting: null, panel: null, draft: null, moment: null, cooking: null });
+  live.pair = null; live.route = [];
+  for (const until = Date.now() + 150_000; Date.now() < until && !room; await pause(1500)) if (get().phase !== 'home' || await enter(true)) return;
+  if (!room) set({ reconnecting: false, phase: 'lost', error: null });
 }
 
 function wire(r: Room_, me: string) {
@@ -62,7 +88,8 @@ function wire(r: Room_, me: string) {
   r.onMessage<ChatLine[]>('chat_history', (chat) => set({ chat }));
   r.onMessage<ChatLine>('chat', (line) => set((s) => ({ chat: [...s.chat, line].slice(-200), unread: s.chatOpen || line.from === me ? s.unread : s.unread + 1 })));
   r.onMessage<string>('chat_deleted', (id) => set((s) => ({ chat: s.chat.filter((l) => l.id !== id) })));
-  r.onMessage<{ x: number; z: number }>('correct', (p) => { live.correct = p; });
+  live.placed = 0; live.correct = null;
+  r.onMessage<Placed>('correct', (p) => { live.correct = p; });
   hear(r);
   r.onStateChange((state) => {
     mirror(state, me);
@@ -70,7 +97,7 @@ function wire(r: Room_, me: string) {
     if (mine && !placed) {
       placed = true;
       Object.assign(live.me, { x: mine.x, y: mine.y, z: mine.z, yaw: mine.yaw, look: mine.look, pitch: 0, speed: 0 });
-      set({ phase: 'home', avatar: mine.avatar });
+      set({ phase: 'home', avatar: mine.avatar, reconnecting: false });
     }
     if (mine && mine.avatar !== get().avatar) set({ avatar: mine.avatar });
     let other: PlayerView | null = null;
@@ -85,14 +112,15 @@ function wire(r: Room_, me: string) {
       if (p.t > 0) buffer.push(still, p.t, performance.now());
     }
   });
-  r.onDrop(() => set({ reconnecting: true }));
+  r.onDrop(() => { set({ reconnecting: true }); void dropped(r); });
   r.onReconnect(() => { set({ reconnecting: false }); last = ''; });
   r.onLeave((code) => {
     if (room !== r) return;
     room = null;
+    if (code !== CODE_REPLACED && get().phase === 'home') { void back(); return; }
     stopVoice();
     set({ reconnecting: false, partner: null, asked: null, waiting: null, panel: null, draft: null, moment: null, phase: code === CODE_REPLACED ? 'replaced' : 'lost', error: null });
-    document.exitPointerLock();
+    unlock();
   });
   r.send('hello');
   r.send('clock', Date.now());
@@ -130,13 +158,13 @@ function hear(r: Room_) {
     set((s) => ({ asked: s.asked?.id === id ? null : s.asked, waiting: s.waiting?.id === id ? null : s.waiting }));
   });
   r.onMessage<string>('sorry', (why) => tell(SORRY[why] ?? 'That did not work. Try again.'));
-  r.onMessage<NonNullable<ReturnType<typeof get>['work']>>('work', (work) => { document.exitPointerLock(); set({ work, panel: 'work' }); });
+  r.onMessage<NonNullable<ReturnType<typeof get>['work']>>('work', (work) => { unlock(); set({ work, panel: 'work' }); });
   r.onMessage<WorkResult>('work_result', (result) => set({ result, work: null, panel: 'result' }));
-  r.onMessage<Unwrapped>('unwrapped', (unwrapped) => { document.exitPointerLock(); set({ unwrapped, panel: 'unwrapped' }); });
-  r.onMessage<NoteRead>('note_read', (reading) => { document.exitPointerLock(); set({ reading, panel: 'note_read' }); });
+  r.onMessage<Unwrapped>('unwrapped', (unwrapped) => { unlock(); set({ unwrapped, panel: 'unwrapped' }); });
+  r.onMessage<NoteRead>('note_read', (reading) => { unlock(); set({ reading, panel: 'note_read' }); });
   r.onMessage<{ name: string }>('garment', ({ name }) => tell(`Something new hangs in your wardrobe: ${name}.`));
   r.onMessage<{ item: string }>('gift_opened', ({ item }) => tell(`They opened it: ${itemById(item)?.name ?? 'your gift'}.`));
-  r.onMessage<{ meal: string; cook: string }>('rate_meal', (rate) => { document.exitPointerLock(); set({ rate, panel: 'rate' }); });
+  r.onMessage<{ meal: string; cook: string }>('rate_meal', (rate) => { unlock(); set({ rate, panel: 'rate' }); });
   r.onMessage<{ kind: string; reaction: Reaction }>('reaction', ({ kind, reaction }) => tell({ loved: `They loved the ${kind}.`, nice: `They liked the ${kind}.`, not_for_me: `The ${kind} was not for them. Now you know.` }[reaction]));
   r.onMessage<{ at: number; server: number }>('clock', ({ at, server }) => { const now = Date.now(); if (now - at < 1500) live.clock = server - (at + now) / 2; });
 }
@@ -153,14 +181,18 @@ function mirror(state: HomeStateView, me: string) {
   const g = state.game;
   live.game = g?.kind ? { kind: g.kind, a: g.a, b: g.b, turn: g.turn, na: g.na, nb: g.nb, sa: g.sa, sb: g.sb, shotAt: g.shotAt, aim: g.aim, high: g.high, power: g.power, guard: g.guard, guardAt: g.guardAt, result: g.result, over: g.over } : null;
   state.on.forEach((on, id) => { live.on.set(id, on); });
+  live.tz = state.tz; live.rain = state.rain;
+  let mine = s.zones.me, theirs = s.zones.partner;
+  state.players.forEach((q, id) => { if (id === me) mine = q.tz; else theirs = q.tz; });
+  if (s.rainy !== state.rainy || s.raining !== state.rain || mine !== s.zones.me || theirs !== s.zones.partner || state.tz !== s.zones.house) set({ rainy: state.rainy, raining: state.rain, zones: { me: mine, partner: theirs, house: state.tz } });
   if (state.pet?.kind) { const { x, z, yaw, speed, act, ball, bx, bz } = state.pet; Object.assign(live.pet, { x, z, yaw, speed, act, ball, bx, bz }); }
   live.things.clear();
   state.things.forEach((t, id) => { live.things.set(id, { kind: t.kind, what: t.what, place: t.place, by: t.by, to: t.to, dirty: t.dirty, spot: t.place === 'floor' ? { x: t.x, y: t.y, z: t.z, yaw: t.yaw } : null }); });
   live.thingsVersion = [...live.things].map(([id, t]) => `${id}${t.place}${t.dirty}${t.spot ? [t.spot.x, t.spot.z, t.spot.yaw].join() : ''}`).join() + live.carry.me + live.carry.partner;
   const moment = live.pair && !live.pair.stopAt ? live.pair.action : null, seated = !!live.seat.me, busy = live.busy.me;
   if (moment !== s.moment || seated !== s.seated || busy !== s.busy) set({ moment, seated, busy });
-  const step = live.cook, mine = !!step && step[step.step % 2 ? 'stir' : 'chop'] === me;
-  if (!step !== !s.cooking || step?.step !== s.cooking?.step || step?.stepAt !== s.cooking?.stepAt) set({ cooking: step ? { recipe: step.recipe, step: step.step, stepAt: step.stepAt, mine } : null });
+  const step = live.cook, myStep = !!step && step[step.step % 2 ? 'stir' : 'chop'] === me;
+  if (!step !== !s.cooking || step?.step !== s.cooking?.step || step?.stepAt !== s.cooking?.stepAt) set({ cooking: step ? { recipe: step.recipe, step: step.step, stepAt: step.stepAt, mine: myStep } : null });
 }
 
 export function wish<K extends WishName>(name: K, what: WishOf<K>): void { room?.send(name, what); }
@@ -181,7 +213,7 @@ export function sendMove(now: number): void {
   if (!room || get().reconnecting || now - lastSent < 1000 / TICKS_PER_SEC) return;
   const m = live.me, f = (v: number) => Math.round(v * 1000) / 1000;
   const msg: Omit<MoveMsg, 't'> = {
-    x: f(m.x), y: f(m.y), z: f(m.z), yaw: f(m.yaw), look: f(m.look), pitch: f(m.pitch), speed: f(m.speed),
+    x: f(m.x), y: f(m.y), z: f(m.z), yaw: f(m.yaw), look: f(m.look), pitch: f(m.pitch), speed: f(m.speed), n: live.placed,
     motion: Math.abs(m.speed) > 1.6 ? 'hurry' : m.speed ? 'walk' : 'idle',
   };
   const key = JSON.stringify(msg);

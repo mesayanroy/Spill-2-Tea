@@ -1,7 +1,7 @@
 import { recipeById, type CookStep } from '@s2t/shared';
 import { useEffect, useRef, useState } from 'react';
 import { wish } from '../net/session';
-import { useStore } from '../store';
+import { get, useStore } from '../store';
 import { serverNow } from '../world';
 
 /** The current step of the dish. One chops on the beat, the other minds the heat. The partner's steps are shown, not played. */
@@ -38,7 +38,7 @@ function useSpace(down: () => void, up: () => void = () => {}) {
   const fns = useRef({ down, up });
   useEffect(() => { fns.current = { down, up }; });
   useEffect(() => {
-    const d = (e: KeyboardEvent | MouseEvent) => { if (e instanceof KeyboardEvent ? e.code === 'Space' && !e.repeat : e.button === 0) { if (e instanceof KeyboardEvent) e.preventDefault(); fns.current.down(); } };
+    const d = (e: KeyboardEvent | MouseEvent) => { if (e instanceof KeyboardEvent ? e.code === 'Space' && !e.repeat : e.button === 0 && !get().touch) { if (e instanceof KeyboardEvent) e.preventDefault(); fns.current.down(); } };
     const u = (e: KeyboardEvent | MouseEvent) => { if (e instanceof KeyboardEvent ? e.code === 'Space' : e.button === 0) fns.current.up(); };
     for (const [k, f] of [['keydown', d], ['mousedown', d], ['keyup', u], ['mouseup', u]] as const) addEventListener(k, f as EventListener);
     return () => { for (const [k, f] of [['keydown', d], ['mousedown', d], ['keyup', u], ['mouseup', u]] as const) removeEventListener(k, f as EventListener); };
@@ -57,7 +57,7 @@ function Beats({ step, n, at }: { step: CookStep; n: number; at: number }) {
   return (
     <>
       <div className="track">{Array.from({ length: step.count }, (_, i) => <i key={i} className={hits.current.has(i) ? 'hit' : beat(i) < t - 0.19 ? 'miss' : ''} style={{ left: `${(beat(i) / step.seconds) * 100}%` }} />)}<em style={{ left: `${Math.min(100, Math.max(0, (t / step.seconds) * 100))}%` }} /></div>
-      <p className="quiet">Press Space, or click, as the knife passes each mark.</p>
+      <p className="quiet">{get().touch ? 'Tap Cook' : 'Press Space, or click,'} as the knife passes each mark.</p>
     </>
   );
 }
@@ -76,7 +76,7 @@ function Heat({ step, n, at }: { step: CookStep; n: number; at: number }) {
   return (
     <>
       <div className="track heat"><b style={{ left: `${(band(t) - 0.13) * 100}%`, width: '26%' }} /><em style={{ left: `${s.current.heat * 100}%` }} /></div>
-      <p className="quiet">Hold Space, or the mouse button, to turn up the heat. Stay inside the band.</p>
+      <p className="quiet">Hold {get().touch ? 'Cook' : 'Space, or the mouse button,'} to turn up the heat. Stay inside the band.</p>
     </>
   );
 }

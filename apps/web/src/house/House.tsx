@@ -10,6 +10,7 @@ import { QUALITY } from '../quality';
 import { useStore } from '../store';
 import { live } from '../world';
 import { Blankets } from './Blanket';
+import { Clocks } from './Clocks';
 import { Doors } from './Doors';
 import { Furniture } from './Furniture';
 import { GARDEN_RECT, HOLES, Mesh, buildHouse, slab } from './geometry';
@@ -97,8 +98,7 @@ function RoomLights() {
   }).concat(OBJECTS.filter((o) => o.power && ['lamp', 'nightstand'].includes(o.model.kind)).map((o) => ({ id: o.room, x: o.at[0], z: o.at[2], y: o.model.kind === 'lamp' ? 1.42 : 0.82, area: 3, by: o.id }))), []);
   const warm = useMemo(() => new THREE.Color('#ffc98a'), []), cool = useMemo(() => new THREE.Color('#fff1de'), []);
   useFrame(({ camera }, dt) => {
-    const tod = useStore.getState().tod;
-    const power = { day: 0.4, golden: 0.75, dawn: 0.75, night: 1 }[tod];
+    const power = live.sky.dusk;
     const picks = spots.filter((s) => live.visible.has(s.id) && live.on.get(s.by))
       .map((s) => ({ s, d: Math.hypot(s.x - camera.position.x, s.z - camera.position.z) - (s.id === live.room ? 20 : 0) }))
       .sort((a, b) => a.d - b.d).slice(0, LAMPS).map((p) => p.s);
@@ -128,7 +128,7 @@ function RoomLights() {
       if (l.castShadow) { l.shadow.autoUpdate = false; if (redraw) l.shadow.needsUpdate = true; }
       const s = l.userData.spot as (typeof spots)[number] | undefined;
       const on = s && picks.includes(s) ? power * (5 + s.area * 0.42) : 0;
-      l.color.copy(tod === 'day' ? cool : warm);
+      l.color.copy(cool).lerp(warm, THREE.MathUtils.clamp((power - 0.4) / 0.35, 0, 1));
       l.intensity += (on - l.intensity) * Math.min(1, dt * 9);
     }
   });
@@ -191,6 +191,7 @@ export function House({ all }: { all?: boolean }) {
       <mesh name="roof" geometry={h.roof} material={M.roof} castShadow receiveShadow />
       <Furniture />
       <Switched />
+      <Clocks />
       <Mirrors />
       <Stairs />
       <Blankets />

@@ -4,7 +4,8 @@ import type { PetNeeds } from '../pet/pet';
 
 /** How the hands move meanwhile. The client knows what each of these looks like. */
 export type Hands = 'rub' | 'brush' | 'face' | 'keys' | 'paint' | 'pour' | 'fold' | 'iron' | 'bell' | 'rest' | 'read' | 'write' | 'stretch' | 'look' | 'snack'
-  | 'run' | 'curl' | 'squat' | 'bench' | 'legs' | 'push' | 'pull' | 'stroke' | 'feed' | 'type' | 'bake' | 'shoes';
+  | 'run' | 'curl' | 'squat' | 'bench' | 'legs' | 'push' | 'pull' | 'stroke' | 'feed' | 'type' | 'bake' | 'shoes'
+  | 'lift' | 'kettle' | 'cycle' | 'row' | 'box' | 'barre' | 'sip' | 'strum';
 type Of = {
   label: string; seconds: number; needs: NeedsChange; hands: Hands;
   /** Steam or foam on the screen. Nobody is ever shown undressed. */
@@ -52,6 +53,14 @@ export const DOINGS = {
   bench: { label: 'Do a bench press', seconds: 18, rep: 3, needs: GYM, hands: 'bench', together: { label: 'Bench press, with a spotter', ask: '{name} asks you to watch the bar', care: 'sport' } },
   leg_press: { label: 'Do a leg press', seconds: 18, rep: 2.6, needs: GYM, hands: 'legs' },
   chest_press: { label: 'Do a chest press', seconds: 18, rep: 2.6, needs: GYM, hands: 'push' },
+  deadlift: { label: 'Do deadlifts', seconds: 18, rep: 3, needs: GYM, hands: 'lift', together: { label: 'Deadlifts, cheered on', ask: '{name} asks you to count the reps', care: 'sport' } },
+  swing_bell: { label: 'Swing a kettlebell', seconds: 18, rep: 2, needs: GYM, hands: 'kettle', together: { label: 'Swing kettlebells together', ask: '{name} picked out two kettlebells', care: 'sport' } },
+  cycle: { label: 'Ride the bike', seconds: 18, needs: GYM, hands: 'cycle', together: { label: 'Ride side by side', ask: '{name} is on a bike, and the one next to it is free', care: 'sport' } },
+  row: { label: 'Row for a while', seconds: 18, rep: 2.8, needs: GYM, hands: 'row' },
+  box: { label: 'Hit the punching bag', seconds: 18, needs: GYM, hands: 'box', together: { label: 'Box, with one holding the bag', ask: '{name} put the gloves on and asks you to hold the bag', care: 'sport' } },
+  barre: { label: 'Practise at the barre', seconds: 14, rep: 3.2, needs: { fitness: 4, energy: -4, mood: 5 }, hands: 'barre', together: { label: 'Practise at the barre together', ask: '{name} made room at the barre', care: 'sport' } },
+  drink_water: { label: 'Drink some water', seconds: 5, needs: { energy: 3, mood: 1 }, hands: 'sip' },
+  play_guitar: { label: 'Play the guitar', seconds: 16, needs: { mood: 9 }, hands: 'strum' },
   pull_down: { label: 'Pull the cable down', seconds: 18, rep: 2.6, needs: GYM, hands: 'pull' },
 } as const satisfies Record<string, Of>;
 export type DoingId = keyof typeof DOINGS;

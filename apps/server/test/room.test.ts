@@ -4,8 +4,9 @@ import { TASKS } from '@s2t/shared/work';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app';
 import { openDb, type Db } from '../src/db';
+import { HomeRoom } from '../src/HomeRoom';
 
-type State = { players: Map<string, PlayerView>; things: Map<string, ThingView>; pair: PairView; cook: { recipe: string; step: number; stepAt: number }; game: GameView };
+type State = { players: Map<string, PlayerView>; things: Map<string, ThingView>; pair: PairView; cook: { recipe: string; step: number; stepAt: number }; game: GameView; tz: string; rain: boolean; rainy: boolean };
 const PORT = 2599, URL_ = `http://localhost:${PORT}`;
 let db: Db, server: ReturnType<typeof createApp>, n = 0;
 beforeAll(async () => {
@@ -34,8 +35,8 @@ class Player {
     room.onMessage('*', (type, data) => { this.got.set(type as string, [...(this.got.get(type as string) ?? []), data]); });
     room.send('hello');
   }
-  static async enter(token: string) {
-    const r = await post<{ seat: Parameters<Client['consumeSeatReservation']>[0]; memberId: string }>('enter', {}, token);
+  static async enter(token: string, timeZone?: string) {
+    const r = await post<{ seat: Parameters<Client['consumeSeatReservation']>[0]; memberId: string }>('enter', { timeZone }, token);
     expect(r.status).toBe(200);
     const p = new Player(token, r.body.memberId, (await new Client(URL_).consumeSeatReservation(r.body.seat)) as unknown as Room<unknown, State>);
     await until(() => p.life, 'the first view of life');
@@ -74,6 +75,27 @@ async function couple() {
 }
 
 describe.concurrent('a home for two, over the network', () => {
+  it('has one clock and one weather for both, and knows what time it is for each', async () => {
+    const wet = new Set<string>();
+    HomeRoom.rains = (home) => wet.has(home);
+    const { a, b } = await couple(), room = rooms.get(a.room.roomId) as { homeId: string };
+    expect([a.room.state.tz, b.room.state.tz]).toEqual(['Asia/Kolkata', 'Asia/Kolkata']);
+    expect(a.room.state.rain).toBe(false);
+    wet.add(room.homeId);
+    await until(() => a.room.state.rain && b.room.state.rain, 'rain for both', 8000);
+    b.send('weather', { rain: false });
+    await until(() => !a.room.state.rain && !b.room.state.rainy, 'a dry house');
+    a.send('weather', { rain: 'always' }); a.send('weather', { rain: true });
+    await until(() => b.room.state.rain, 'rain again');
+    // Ben flies to New York. His clock changes, the clock of the house does not. Nonsense changes nothing.
+    await b.room.leave();
+    const again = await Player.enter(b.token, 'America/New_York');
+    await until(() => a.room.state.players.get(again.id)?.tz === 'America/New_York' && a.room.state.tz === 'Asia/Kolkata', 'the clock of the other');
+    expect(again.room.state.players.get(a.id)!.tz).toBe('Asia/Kolkata');
+    await again.room.leave();
+    expect((await Player.enter(b.token, 'Mars/Olympus')).me.tz).toBe('America/New_York');
+  }, 30_000);
+
   it('asks before it hugs: no costs nothing, yes begins, X ends it for both', async () => {
     const { a, b } = await couple();
     put('ball_room', a, b);
@@ -129,17 +151,32 @@ describe.concurrent('a home for two, over the network', () => {
     Object.assign(serverPlayer(a), { x: 9.9, z: 6.75 });
     a.send('use', { object: 'desk_chair_1', verb: 'sit' });
     await until(() => a.me.seat, 'sitting');
-    const step = (x: number, z: number) => a.send('move', { x, y: 0, z, yaw: 0, look: 0, pitch: 0, speed: 0, motion: 'idle', t: Date.now() });
+    const step = (x: number, z: number, n = 0) => a.send('move', { x, y: 0, z, yaw: 0, look: 0, pitch: 0, speed: 0, motion: 'idle', t: Date.now(), n });
     a.send('stand', { x: 8.66, z: 6.75 });
     step(8.66, 6.75); // sent from the chair, before hearing where they were put
-    const to = await until(() => a.last<{ x: number; z: number }>('correct'), 'the place beside the desk');
+    const to = await until(() => a.last<{ x: number; z: number; n: number }>('correct'), 'the place beside the desk');
     step(8.66, 6.75);
-    step(to.x, to.z);
+    step(to.x, to.z, to.n);
     await wait(150);
     expect(isFree(to), 'a place to stand').toBe(true);
     expect(a.count('correct'), 'corrected once, never back').toBe(1);
     expect(Math.hypot(a.me.x - to.x, a.me.z - to.z)).toBeLessThan(0.01);
   });
+
+  it('refuses a step through a wall once, however many steps were on their way, and then lets them walk on', async () => {
+    const { a } = await couple();
+    Object.assign(serverPlayer(a), { x: 17, z: 9.5 }); // the living room. West of the wall at 16.25 lies the laundry
+    const step = (x: number, n: number) => a.send('move', { x, y: 0, z: 9.5, yaw: 0, look: 0, pitch: 0, speed: 0, motion: 'walk', t: Date.now(), n });
+    for (const x of [16.7, 15.9, 15.7, 15.5, 16.6]) step(x, 0);
+    const to = await until(() => a.last<{ x: number; n: number }>('correct'), 'being put back');
+    await wait(150);
+    expect(a.count('correct')).toBe(1); expect(to.x).toBeCloseTo(16.7, 5); expect(a.me.x).toBeCloseTo(16.7, 5);
+    step(16.9, to.n); await until(() => Math.abs(a.me.x - 16.9) < 0.001, 'walking on at once');
+    // Should the message get lost, it is said again.
+    step(15.9, to.n); await until(() => a.count('correct') === 2, 'being put back again');
+    await wait(1600); step(17.1, to.n);
+    await until(() => a.count('correct') === 3, 'the same once more'); expect(a.last<{ n: number }>('correct')!.n).toBe(to.n + 1); expect(a.me.x).toBeCloseTo(16.9, 5);
+  }, 20_000);
 
   it('works, shops, wraps and gives a gift, and it is all there after logging back in', async () => {
     const { a, b } = await couple();

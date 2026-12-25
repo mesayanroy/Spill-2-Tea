@@ -44,7 +44,7 @@ export function aim(yaw: number): { look: number; pitch: number } {
   if (busy === 'load') return { look: yaw, pitch: -0.7 };
   if (busy === 'play') return { look: yaw, pitch: live.game?.kind === 'penalties' ? -0.12 : 0.12 };
   const d = doing(busy || p?.action || '');
-  if (d && d.hands !== 'rest') return { look: yaw, pitch: { rub: -0.6, brush: -0.05, face: 0, keys: -0.78, paint: -0.15, pour: -0.5, fold: -0.5, iron: -0.6, bell: -0.3, read: -0.72, run: 0, curl: -0.1, squat: 0, bench: 0, legs: -0.3, push: -0.05, pull: 0.1, write: 0, stretch: 0.05, look: 0.3, snack: -0.55, stroke: -0.75, feed: -0.95, type: -0.1, bake: -0.55, shoes: -0.9 }[d.hands] };
+  if (d && d.hands !== 'rest') return { look: yaw, pitch: { rub: -0.6, brush: -0.05, face: 0, keys: -0.78, paint: -0.15, pour: -0.5, fold: -0.5, iron: -0.6, bell: -0.3, read: -0.72, run: 0, curl: -0.1, squat: 0, bench: 0, legs: -0.3, push: -0.05, pull: 0.1, write: 0, stretch: 0.05, look: 0.3, snack: -0.55, stroke: -0.75, feed: -0.95, type: -0.1, bake: -0.55, shoes: -0.9, lift: -0.2, kettle: -0.15, cycle: -0.12, row: -0.1, box: -0.02, barre: 0, sip: -0.1, strum: -0.5 }[d.hands] };
   if (d && p?.action === 'watch') return { look: yaw, pitch: -0.04 };
   if (p?.action === 'give') return { look: yaw, pitch: -0.36 }; // the gift and the face above it
   const beside = p && head && PAIRS[p.action as PairId].where === 'sofa';
@@ -149,9 +149,30 @@ function doingHands(kind: Hands, who: Who, hands: (c: C, more?: Partial<RolePose
     case 'legs': return hands([L(0.28, 0.6, -0.3, { fingers: [0, 0, 1], palm: [-1, 0, 0], curl: 0.8 }), R(-0.28, 0.6, -0.3, { fingers: [0, 0, 1], palm: [1, 0, 0], curl: 0.8 })], { push: beat(2.6) });
     case 'push': { const z = -0.12 + 0.26 * beat(2.6); return hands([L(0.3, 1.0, z, { fingers: [-1, 0, 0.2], palm: [0, 0, 1], curl: 0.7 }), R(-0.3, 1.0, z, { fingers: [1, 0, 0.2], palm: [0, 0, 1], curl: 0.7 })]); }
     case 'pull': { const y = 1.78 - 0.52 * beat(2.6); return hands([L(0.24, y, 0.34, { fingers: [-0.1, 0.8, 0.5], palm: [0, 0, 1], curl: 0.8 }), R(-0.24, y, 0.34, { fingers: [0.1, 0.8, 0.5], palm: [0, 0, 1], curl: 0.8 })]); }
+    case 'lift': {
+      if (live.seat[who].endsWith('/spot')) { const c = 0.045 + 0.09 * Math.abs(wave(0.9)); return hands([L(c, 1.2, 0.34, { fingers: [-0.1, 0.8, 0.6], palm: [-1, 0, 0], curl: 0.08 }), R(-c, 1.2, 0.34, { fingers: [0.1, 0.8, 0.6], palm: [1, 0, 0], curl: 0.08 })], { smile: 0.7 }); }
+      const k = beat(3), y = 0.27 + 0.53 * k, z = 0.32 - 0.1 * k; return hands([L(0.27, y, z, { fingers: [0, -0.9, 0.3], palm: [0, 0, -1], curl: 0.9 }), R(-0.27, y, z, { fingers: [0, -0.9, 0.3], palm: [0, 0, -1], curl: 0.9 })], { crouch: 0.32 * (1 - k), spine: [44 * (1 - k), 0, 0], neck: [-12 * (1 - k), 0, 0], head: [-14 * (1 - k), 0, 0] });
+    }
+    case 'kettle': { const k = beat(2), y = 0.68 + 0.62 * k, z = 0.2 + 0.34 * Math.sin(Math.PI * Math.min(1, 0.15 + 0.62 * k)); return hands([L(0.05, y, z, { fingers: [-0.5, -0.6 + k, 0.8], palm: [0, -1, 0.2], curl: 0.85 }), R(-0.05, y, z, { fingers: [0.5, -0.6 + k, 0.8], palm: [0, -1, 0.2], curl: 0.85 })], { crouch: 0.2 * (1 - k), spine: [34 * (1 - k), 0, 0], neck: [-8 * (1 - k), 0, 0], head: [-8 * (1 - k), 0, 0] }); }
+    case 'cycle': return hands([L(0.21, 1.15, 0.2, { fingers: [0, -0.1, 1], curl: 0.8 }), R(-0.21, 1.15, 0.2, { fingers: [0, -0.1, 1], curl: 0.8 })], { pedal: turns(), spine: [20 + 1.5 * wave(1.1), 1.5 * wave(1.1, 1), 0], neck: [-6, 0, 0], head: [-8, 0, 0], smile: 0.25 });
+    case 'row': { const k = beat(2.8), z = 0.24 - 0.62 * k ** 1.4; return hands([L(0.15, 0.68 + 0.1 * k, z, { fingers: [0, 0.1, 1], curl: 0.85 }), R(-0.15, 0.68 + 0.1 * k, z, { fingers: [0, 0.1, 1], curl: 0.85 })], { slide: 0.3 * k, spine: [24 - 36 * k, 0, 0], neck: [-6, 0, 0], head: [-4, 0, 0] }); }
+    case 'box': {
+      if (live.seat[who].endsWith('/spot')) return hands([L(0.17, 1.22, 0.46, { fingers: [-0.1, 0.5, 1], palm: [-1, 0, 0], curl: 0.15 }), R(-0.17, 1.02, 0.46, { fingers: [0.1, 0.4, 1], palm: [1, 0, 0], curl: 0.15 })], { crouch: 0.06, spine: [10, 0, 0], smile: 0.3 });
+      const { l, r } = jabs(); return hands([L(0.15 - 0.09 * l, 1.34 - 0.03 * l, 0.2 + 0.24 * l, { fingers: [-0.2, 0.3 * (1 - l), 1], palm: [-1 + l, -l, 0], curl: 1 }), R(-0.15 + 0.09 * r, 1.34 - 0.05 * r, 0.2 + 0.24 * r, { fingers: [0.2, 0.3 * (1 - r), 1], palm: [1 - r, -r, 0], curl: 1 })], { crouch: 0.05 + 0.015 * wave(1.3), spine: [8, 0, 14 * (l - r)], neck: [0, 0, -8 * (l - r)] });
+    }
+    case 'barre': { const t = ((serverNow() / 1000) % 6.4) / 3.2, down2 = Math.max(0, Math.sin(Math.PI * t)), back = Math.max(0, -Math.sin(Math.PI * t)); return hands([L(0.24, 1.0, 0.46, { curl: 0.5 }), R(-0.24, 1.0, 0.46, { curl: 0.5 })], { crouch: 0.17 * down2, kick: -0.55 * back, spine: [5 * back, 0, 0], head: [-4 * back, 0, 0], smile: 0.35 }); }
+    case 'sip': { const up = Math.max(0, wave(0.3, p)) ** 2; return hands([R(-0.1 + 0.07 * up, 1.1 + 0.34 * up, 0.3 - 0.12 * up, { fingers: [0.8, 0.1, 0.5], palm: [0.3, 0, -1], curl: 0.6 })]); }
+    case 'strum': return hands([L(0.36 + 0.04 * wave(0.19), 0.98 + 0.01 * wave(0.19), -0.08, { fingers: [-0.5, 0.75, 0.4], palm: [-0.2, 0.5, -1], curl: 0.6 }), R(-0.02, 0.86 + 0.035 * wave(1.6), -0.03, { fingers: [0.9, -0.3, 0.35], palm: [0.1, 0, -1], curl: 0.35 })], { spine: [6, 0, 0], neck: [8, 0, 0], head: [10 + 2 * wave(0.5), 6 * wave(0.12), 0], smile: 0.4 });
     default: return null;
   }
 }
+/** Left, right, and a breath: how far each fist is out, on the clock both share. */
+export function jabs(): { l: number; r: number } {
+  const t = (serverNow() / 1000) % 1.7, out = (from: number) => { const u = (t - from) / 0.34; return u <= 0 || u >= 1 ? 0 : Math.sin(Math.PI * u) ** 0.7; };
+  return { l: Math.max(out(0.05), out(0.8)), r: out(0.4) };
+}
+/** How often the pedals have gone round. */
+export const turns = (): number => ((serverNow() / 1000) * 1.15) % 1;
 /** One repetition, 0 to 1 and back, on the clock both share. */
 export const beat = (every: number, by = 0): number => 0.5 - 0.5 * Math.cos((((serverNow() / 1000) % every) / every + by) * Math.PI * 2);
 /** Hands that need no other body: at a counter, a desk or a table. */

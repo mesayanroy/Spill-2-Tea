@@ -1,16 +1,24 @@
-import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { TASKS } from '@s2t/shared/work';
+import { expect, test, type Browser, type BrowserContext, type BrowserContextOptions, type Page } from '@playwright/test';
 
 export type Snap = { me: P; partner: P | null; room: string | null; route: number; talk: number; correct: boolean };
 type P = { x: number; z: number; yaw: number; speed: number };
 
 const opened: BrowserContext[] = [];
 /** Contexts made by hand live as long as the browser, which several tests share. Left open, their games keep drawing. */
-test.afterEach(async () => { await Promise.all(opened.splice(0).map((c) => c.close())); });
-export async function open(browser: Browser, look: 'full' | 'lite' = 'lite'): Promise<Page> {
-  const context = await browser.newContext(), page = await context.newPage();
+// eslint-disable-next-line no-empty-pattern -- Playwright wants to see which fixtures are asked for
+test.afterEach(async ({}, info) => {
+  if (info.status !== info.expectedStatus) for (const p of opened.flatMap((c) => c.pages())) console.log(`${info.file.split(/[\\/]/).pop()}: ${await p.evaluate(() => {
+    const s = (window as unknown as { s2t?: { stage?: () => string; store: { getState: () => Record<string, unknown> }; live: Record<string, unknown> & { frames: number } } }).s2t, g = s?.store.getState(), l = s?.live, before = l?.frames ?? 0;
+    return new Promise<string>((done) => { setTimeout(() => { done(JSON.stringify(l && g ? { name: g.name, phase: g.phase, reconnecting: g.reconnecting, note: g.note, asked: g.asked, waiting: g.waiting, panel: g.panel, moment: g.moment, partner: g.partner, me: l.me, room: l.room, seat: l.seat, busy: l.busy, carry: l.carry, pair: l.pair, route: (l.route as unknown[]).length, placed: l.placed, fps: l.frames - before, door: s?.stage?.(), ring: document.querySelector('.ring')?.textContent } : document.body.innerText.slice(0, 200))); }, 1000); });
+  }).catch((e: Error) => e.message)}`);
+  await Promise.all(opened.splice(0).map((c) => c.close()));
+});
+export async function open(browser: Browser, look: 'full' | 'lite' = 'lite', timezoneId?: string, device: BrowserContextOptions = {}): Promise<Page> {
+  const context = await browser.newContext({ timezoneId, ...device }), page = await context.newPage();
   opened.push(context);
   page.on('pageerror', (e) => { throw new Error(`page crashed: ${e.message}`); });
-  if (process.env.SHOTS) await page.setViewportSize({ width: 1280, height: 720 });
+  if (process.env.SHOTS && !device.viewport) await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto(look === 'full' ? '/?debug' : '/?debug=lite');
   return page;
 }
@@ -36,11 +44,11 @@ export const inside = async (page: Page) => {
 };
 
 export type Couple = { a: Page; b: Page; code: string; emails: [string, string] };
-export async function couple(browser: Browser, look: 'full' | 'lite' = 'lite'): Promise<Couple> {
-  const a = await open(browser, look), ea = await signIn(a);
+export async function couple(browser: Browser, look: 'full' | 'lite' = 'lite', zones: [string?, string?] = [], devices: [BrowserContextOptions?, BrowserContextOptions?] = []): Promise<Couple> {
+  const a = await open(browser, look, zones[0], devices[0]), ea = await signIn(a);
   await fill(a, 'Asha', 'Female_Adult_08');
   const code = (await a.getByTestId('code').textContent())!;
-  const b = await open(browser, look), eb = await signIn(b);
+  const b = await open(browser, look, zones[1], devices[1]), eb = await signIn(b);
   await fill(b, 'Ben', 'Male_Adult_08', code);
   await expect(b.getByText('You are at the door')).toBeVisible();
   await inside(a);
@@ -85,3 +93,31 @@ export const goTo = (p: Page, room: string) => p.evaluate((r) => (window as unkn
 
 /** Pictures of a run, for looking at: SHOTS=folder pnpm e2e */
 export const photo = async (p: Page, name: string) => { if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/${name}.png` }); };
+const answers = new Map(TASKS.engineer.map((t) => [t.id, t]));
+/** A whole session at the desk with every answer right, from sitting down to the pay slip. */
+export async function workSession(a: Page) {
+  await walkTo(a, 10.2, 6.75);
+  await face(a, 9.16, 6.75, 0.6);
+  await photo(a, '01-desk');
+  await pick(a, 'e', [9.16, 6.75, 0.6], 'Start work');
+  await expect(a.getByRole('dialog', { name: 'Engineer' })).toBeVisible();
+  await photo(a, '02-work');
+  for (;;) {
+    const form = a.locator('form[data-task]');
+    const id = (await form.getAttribute('data-task'))!, t = answers.get(id)!;
+    if (t.kind === 'pick') await form.getByRole('radio', { name: t.answer, exact: true }).check({ force: true });
+    else for (const [i, item] of t.items.entries()) {
+      for (;;) {
+        const now = await form.locator('li > span').allTextContents();
+        if (now.indexOf(item) <= i) break;
+        await form.getByRole('button', { name: `Move up: ${item}`, exact: true }).click();
+      }
+    }
+    const last = await form.getByRole('button', { name: 'Finish the session' }).count();
+    await form.locator('button.primary').click();
+    if (last) break;
+    await expect(form).not.toHaveAttribute('data-task', id);
+  }
+  await expect(a.getByRole('dialog', { name: /You earned \d+ coins/ })).toBeVisible();
+  await photo(a, '03-paid');
+}

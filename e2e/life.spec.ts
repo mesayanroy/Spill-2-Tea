@@ -1,11 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
-import { TASKS } from '@s2t/shared/work';
-import { couple, face, free, inside, open, photo, pick, signIn, snap, together, walkTo } from './helpers';
+import { couple, face, free, inside, open, photo, pick, signIn, snap, together, walkTo, workSession } from './helpers';
 
 const coins = async (p: Page) => Number(await p.getByTestId('coins').textContent());
 const hearts = async (p: Page) => Number(await p.getByTestId('hearts').textContent());
 const at = async (p: Page): Promise<[number, number]> => { const { me } = await snap(p); return [me.x, me.z]; };
-const answers = new Map(TASKS.engineer.map((t) => [t.id, t]));
 
 /** Plays both cooking games by reading the screen, as a person would. */
 const play = (p: Page) => p.evaluate(() => {
@@ -29,30 +27,7 @@ test('a new couple works, buys a gift, gives it, cooks, eats, hugs, and finds ev
 
   // Ben goes ahead to the inventory room while Asha works.
   const ben = walkTo(b, 41.5, 2.6);
-  await walkTo(a, 10.2, 6.75);
-  await face(a, 9.16, 6.75, 0.6);
-  await photo(a, '01-desk');
-  await pick(a, 'e', [9.16, 6.75, 0.6], 'Start work');
-  await expect(a.getByRole('dialog', { name: 'Engineer' })).toBeVisible();
-  await photo(a, '02-work');
-  for (;;) {
-    const form = a.locator('form[data-task]');
-    const id = (await form.getAttribute('data-task'))!, t = answers.get(id)!;
-    if (t.kind === 'pick') await form.getByRole('radio', { name: t.answer, exact: true }).check({ force: true });
-    else for (const [i, item] of t.items.entries()) {
-      for (;;) {
-        const now = await form.locator('li > span').allTextContents();
-        if (now.indexOf(item) <= i) break;
-        await form.getByRole('button', { name: `Move up: ${item}`, exact: true }).click();
-      }
-    }
-    const last = await form.getByRole('button', { name: 'Finish the session' }).count();
-    await form.locator('button.primary').click();
-    if (last) break;
-    await expect(form).not.toHaveAttribute('data-task', id);
-  }
-  await expect(a.getByRole('dialog', { name: /You earned \d+ coins/ })).toBeVisible();
-  await photo(a, '03-paid');
+  await workSession(a);
   await expect.poll(() => coins(a)).toBeGreaterThan(start);
   const earned = await coins(a);
   await a.getByRole('button', { name: 'Get up' }).click();

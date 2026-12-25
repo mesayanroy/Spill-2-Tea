@@ -9,15 +9,18 @@ import { ballAt, flight } from './play';
 
 /** The seams of a ball, drawn once around it. */
 function skin(kind: 'football' | 'basketball'): THREE.CanvasTexture {
-  const c = document.createElement('canvas'); c.width = 512; c.height = 256;
-  const g = c.getContext('2d')!, img = g.createImageData(512, 256), q = new THREE.Vector3(), t = (1 + Math.sqrt(5)) / 2;
+  const W = 512, H = 256, c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d')!, img = g.createImageData(W, H), dots = new Uint32Array(img.data.buffer), t = (1 + Math.sqrt(5)) / 2;
   const spots = [[0, 1, t], [0, -1, t], [0, 1, -t], [0, -1, -t], [1, t, 0], [-1, t, 0], [1, -t, 0], [-1, -t, 0], [t, 0, 1], [-t, 0, 1], [t, 0, -1], [-t, 0, -1]].map((v) => new THREE.Vector3(...(v as [number, number, number])).normalize());
-  for (let y = 0; y < 256; y++) for (let x = 0; x < 512; x++) {
-    const a = (x / 512) * Math.PI * 2, b = (y / 256) * Math.PI; q.set(-Math.cos(a) * Math.sin(b), Math.cos(b), Math.sin(a) * Math.sin(b));
-    let rgb: [number, number, number];
-    if (kind === 'football') { const d = spots.map((s) => q.dot(s)).sort((m, n) => n - m); rgb = d[0]! > 0.93 ? [34, 48, 79] : d[0]! - d[1]! < 0.018 ? [190, 186, 176] : [244, 241, 232]; }
-    else { const seam = Math.min(Math.abs(q.x), Math.abs(q.y), Math.abs(Math.abs(q.z) - 0.62 - 0.16 * q.y * q.y)); rgb = seam < 0.018 ? [38, 26, 22] : [201, 98, 42]; }
-    img.data.set([...rgb, 255], (y * 512 + x) * 4);
+  const rgb = (r: number, green: number, b: number) => (0xff000000 | (b << 16) | (green << 8) | r) >>> 0;
+  const dark = rgb(34, 48, 79), line = rgb(190, 186, 176), white = rgb(244, 241, 232), seam = rgb(38, 26, 22), orange = rgb(201, 98, 42);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { // a quarter of a million times a dozen spots while the house loads, so no objects are made here
+    const a = (x / W) * Math.PI * 2, b = (y / H) * Math.PI, sin = Math.sin(b), qx = -Math.cos(a) * sin, qy = Math.cos(b), qz = Math.sin(a) * sin;
+    if (kind === 'football') {
+      let near = -2, next = -2;
+      for (const s of spots) { const d = qx * s.x + qy * s.y + qz * s.z; if (d > near) { next = near; near = d; } else if (d > next) next = d; }
+      dots[y * W + x] = near > 0.93 ? dark : near - next < 0.018 ? line : white;
+    } else dots[y * W + x] = Math.min(Math.abs(qx), Math.abs(qy), Math.abs(Math.abs(qz) - 0.62 - 0.16 * qy * qy)) < 0.018 ? seam : orange;
   }
   g.putImageData(img, 0, 0);
   const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; return tex;

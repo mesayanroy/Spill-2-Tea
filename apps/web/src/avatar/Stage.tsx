@@ -14,7 +14,7 @@ import { dressing } from '../player/dressing';
 
 const FOV = 68, CLEAR = 0.3;
 /** Doings that take the head down with the body, so the eyes go too. */
-const BENDS = new Set<string>(['squat', 'bake', 'shoes', 'feed', 'stroke']);
+const BENDS = new Set<string>(['squat', 'bake', 'shoes', 'feed', 'stroke', 'lift', 'kettle', 'barre']);
 /**
  * Runs after both bodies have moved and before the picture is drawn: hands find each other, things sit in hands,
  * and the camera goes to my own eyes.
@@ -73,17 +73,17 @@ function lens(c: THREE.PerspectiveCamera, fov: number, near: number) {
   c.fov = fov; c.near = near; c.updateProjectionMatrix();
 }
 
-const TOOL: Partial<Record<Doing, Tool>> = { brush: 'toothbrush', paint: 'brush', pour: 'can', iron: 'iron', write: 'pen', read: 'book', curl: 'dumbbell', feed: 'cup' };
-const WIDE: Partial<Record<Doing, 'bar' | 'cloth' | 'handle'>> = { squat: 'bar', bench: 'bar', fold: 'cloth', pull: 'handle' };
+const TOOL: Partial<Record<Doing, Tool>> = { brush: 'toothbrush', paint: 'brush', pour: 'can', iron: 'iron', write: 'pen', read: 'book', curl: 'dumbbell', feed: 'cup', sip: 'cup', box: 'glove' };
+const WIDE: Partial<Record<Doing, 'bar' | 'cloth' | 'handle' | 'grip' | 'kettle' | 'guitar'>> = { squat: 'bar', bench: 'bar', fold: 'cloth', pull: 'handle', lift: 'bar', kettle: 'kettle', row: 'grip', strum: 'guitar' };
 /** The gift or the dish someone is carrying, between their two hands. */
 function Hands({ who }: { who: 'me' | 'partner' }) {
   const held = useMemo(() => new THREE.Group(), []), holding = useRef(''), tools = useMemo(() => handTools(), []), v = useMemo(() => new THREE.Vector3(), []);
-  const wide = useMemo(() => wideTools(), []), other = useMemo(() => handTools().dumbbell, []), across = useMemo(() => new THREE.Vector3(), []);
+  const wide = useMemo(() => wideTools(), []), others = useMemo(() => { const { dumbbell, glove } = handTools(); return { dumbbell, glove }; }, []), across = useMemo(() => new THREE.Vector3(), []);
   useFrame(() => {
     const body = live.body[who], thing = live.things.get(live.carry[who]);
     const busy = live.busy[who], pair = live.pair?.action, seat = live.seat[who];
     const act = doing(busy || pair || '')?.hands;
-    const tool: Tool | null = !body ? null : act ? TOOL[act] ?? null : busy === 'cook' ? (seat.endsWith('chop') ? 'knife' : 'spatula') : busy === 'tea' || pair === 'tea' ? 'cup' : (busy === 'eat' || pair === 'eat') && seat ? 'spoon' : null;
+    const helps = seat.endsWith('/spot'), tool: Tool | null = !body ? null : act ? (helps ? null : TOOL[act] ?? null) : busy === 'cook' ? (seat.endsWith('chop') ? 'knife' : 'spatula') : busy === 'tea' || pair === 'tea' ? 'cup' : (busy === 'eat' || pair === 'eat') && seat ? 'spoon' : null;
     for (const [k, t] of Object.entries(tools)) t.visible = k === tool;
     if (tool && body) { // held in the right fist, between the palm and the fingertips
       const t = tools[tool], yaw = body.at.yaw;
@@ -91,17 +91,19 @@ function Hands({ who }: { who: 'me' | 'partner' }) {
       t.rotation.set(0, yaw, 0);
       if (tool === 'book') { t.position.copy(body.rig.at('Bip01 R Hand')).add(v.copy(body.rig.at('Bip01 L Hand'))).multiplyScalar(0.5); t.position.x += Math.sin(yaw) * 0.1; t.position.z += Math.cos(yaw) * 0.1; t.position.y += 0.05; t.rotation.set(0.6, yaw + Math.PI, 0, 'YXZ'); }
     }
-    const both = act && !seat.endsWith('/spot') ? WIDE[act] : undefined;
+    const both = act && !helps ? WIDE[act] : undefined, left = tool === 'dumbbell' || tool === 'glove' ? others[tool] : null;
     for (const [k, t] of Object.entries(wide)) t.visible = !!body && k === both;
-    other.visible = tool === 'dumbbell';
-    if (body && (both || tool === 'dumbbell')) {
+    for (const o of Object.values(others)) o.visible = o === left;
+    if (body && (both || left)) {
       const palm = (h: 'L' | 'R', to: THREE.Vector3) => to.copy(body.rig.at(`Bip01 ${h} Hand`)).lerp(body.rig.at(`Bip01 ${h} Finger2`), 1.05);
       if (both) {
         const t = wide[both]; palm('L', v); palm('R', across);
         t.position.copy(v).add(across).multiplyScalar(0.5); across.sub(v);
         t.rotation.set(0, Math.atan2(-across.z, across.x), 0);
         if (both === 'cloth') t.scale.set(Math.max(0.12, across.length()), 1, 1);
-      } else { palm('L', other.position); other.rotation.y = body.at.yaw; }
+        if (both === 'kettle') t.rotation.set(-1.25 * THREE.MathUtils.smoothstep(t.position.y, 0.7, 1.3), body.at.yaw, 0, 'YXZ');
+        if (both === 'guitar') { const { yaw } = body.at; t.position.copy(body.rig.at('Bip01 Pelvis')).add(v.set(Math.sin(yaw) * 0.21 - Math.cos(yaw) * 0.07, 0.24, Math.cos(yaw) * 0.21 + Math.sin(yaw) * 0.07)); t.rotation.set(-0.12, yaw, 0.26, 'YXZ'); }
+      } else if (left) { palm('L', left.position); left.rotation.y = body.at.yaw; }
     }
     held.visible = !!body && !!thing;
     if (!body || !thing) return;
@@ -111,5 +113,5 @@ function Hands({ who }: { who: 'me' | 'partner' }) {
     t.position.copy(l).add(r).multiplyScalar(0.5).add(new THREE.Vector3(Math.sin(body.at.yaw), 0, Math.cos(body.at.yaw)).multiplyScalar(big ? 0.14 : 0.1)).setY((l.y + r.y) / 2 - (big ? 0.14 : thing.kind === 'gift' ? 0.06 : 0));
     t.rotation.y = body.at.yaw;
   }, -1.4);
-  return <><primitive object={held} />{Object.values(tools).map((t) => <primitive key={t.uuid} object={t} />)}{Object.values(wide).map((t) => <primitive key={t.uuid} object={t} />)}<primitive object={other} /></>;
+  return <><primitive object={held} />{Object.values(tools).map((t) => <primitive key={t.uuid} object={t} />)}{Object.values(wide).map((t) => <primitive key={t.uuid} object={t} />)}{Object.values(others).map((t) => <primitive key={t.uuid} object={t} />)}</>;
 }

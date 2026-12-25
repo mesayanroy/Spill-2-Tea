@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomInt } from 'node:crypto';
+import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { CODE_ALPHABET, CODE_LENGTH, isTimeZone } from '@s2t/shared';
 import type { Db, Sql } from './db';
 import { Life } from './life';
@@ -33,7 +33,9 @@ export class Accounts {
     if (this.known.size > 2000) this.known.clear();
     return id;
   }
-  /** Signs in by address alone. Exists only with the built-in database on a developer's machine. */
+  /** Somebody new, known only by the key that is handed back once. The key is kept as a hash. */
+  async guest(): Promise<string> { return this.localSignIn(`guest-${randomUUID()}@guest.invalid`); }
+  /** Signs in by address alone. Exists only with the built-in database; the server offers it on a developer's machine only. */
   async localSignIn(email: string): Promise<string> {
     if (!this.db.local || this.supabase) throw new Error('local sign-in is off');
     const [u] = await this.db.sql<{ id: string }>('insert into auth.users (email) values ($1) on conflict (email) do update set email = excluded.email returning id', [email.trim().toLowerCase()]);
@@ -58,7 +60,7 @@ export class Accounts {
   }
 
   private async profile(sql: Sql, id: string, p: Person) {
-    await sql(`insert into profiles (id, name, avatar, adult_confirmed_at) values ($1,$2,$3,$4) on conflict (id) do update set name = excluded.name, avatar = excluded.avatar`, [id, p.name, p.avatar, new Date(this.now())]);
+    await sql(`insert into profiles (id, name, avatar, adult_confirmed_at, time_zone) values ($1,$2,$3,$4,$5) on conflict (id) do update set name = excluded.name, avatar = excluded.avatar, time_zone = excluded.time_zone`, [id, p.name, p.avatar, new Date(this.now()), isTimeZone(p.timeZone) ? p.timeZone : 'UTC']);
   }
   private async moveIn(sql: Sql, home: string, id: string, seat: 0 | 1) {
     const at = new Date(this.now());
@@ -114,6 +116,18 @@ export class Accounts {
   async freshCode(home: string): Promise<string | null> {
     return this.db.tx(async (sql) => ((await sql<{ n: number }>('select count(*)::int as n from home_members where home_id = $1', [home]))[0]!.n === 1 ? this.invite(sql, home) : null));
   }
+
+  /** People travel. Their clock on the wall follows the device they come home with. */
+  async zone(id: string, timeZone?: string): Promise<string> {
+    if (timeZone && isTimeZone(timeZone)) await this.db.sql('update profiles set time_zone = $2 where id = $1 and time_zone <> $2', [id, timeZone]);
+    return (await this.db.sql<{ time_zone: string }>('select time_zone from profiles where id = $1', [id]))[0]?.time_zone ?? 'UTC';
+  }
+  /** The clock of the house, and whether it may rain there. */
+  async sky(home: string): Promise<{ tz: string; rain: boolean }> {
+    const [h] = await this.db.sql<{ time_zone: string; rain: boolean }>('select time_zone, rain from homes where id = $1', [home]);
+    return { tz: h?.time_zone ?? 'UTC', rain: h?.rain ?? true };
+  }
+  async setRain(home: string, rain: boolean) { await this.db.sql('update homes set rain = $2 where id = $1', [home, rain]); }
 
   async history(home: string) {
     const rows = await this.db.sql<{ id: string; from: string; name: string; text: string; at: Date }>('select m.id, m.from_id as "from", p.name, m.text, m.at from messages m join profiles p on p.id = m.from_id where m.home_id = $1 order by m.at desc limit 200', [home]);

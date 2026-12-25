@@ -36,6 +36,11 @@ export const TRIMMINGS = {
     for (let i = 0; i < 6; i++) k.put(metal(), new THREE.CylinderGeometry(0.004, 0.004, w - 0.04, 8), [0, h - 0.04, -d / 2 + 0.04 + (i * (d - 0.08)) / 5], [0, 0, Math.PI / 2]);
     for (const [x, i, ww, hh, c] of [[-0.2, 5, 0.34, 0.5, '#e2c88f'], [0.2, 5, 0.3, 0.42, '#c4703f'], [0.05, 2, 0.6, 0.56, '#efe8db'], [-0.1, 0, 0.4, 0.44, '#34507a']] as const) k.put(fabric(c), cloth(ww, hh, 0.012), [x * w, h - 0.04 - hh / 2, -d / 2 + 0.04 + (i * (d - 0.08)) / 5]);
   },
+  /** Case and name plate. Face, hands and name are in Clocks.tsx, because they change. */
+  clock(k, o, w, h, d) {
+    k.rod(wood(o), w / 2, d - 0.012, [0, 0.3 - (d - 0.012) / 2, -0.006], w / 2, [Math.PI / 2, 0, 0], 48); k.put(M.brass, new THREE.TorusGeometry(w / 2 - 0.018, 0.006, 8, 48), [0, 0.3, d / 2 - 0.01]);
+    k.box(wood(o), 0.284, 0.1, 0.026, [0, 0.002, -d / 2 + 0.024], 0.004);
+  },
   speaker(k, o, w, h, d) {
     k.box(wood(o), w, h - 0.05, d, [0, 0.05, 0], 0.012); k.box(M.iron, w - 0.04, 0.05, d - 0.04, [0, 0, 0], 0.004); k.box(fabric('#3b3b40'), w - 0.03, h - 0.12, 0.012, [0, 0.085, d / 2], 0.004);
     for (const [y, r] of [[0.32, 0.085], [0.56, 0.085], [0.76, 0.035]] as const) k.put(M.brass, new THREE.TorusGeometry(Math.min(r, w / 2 - 0.03), 0.003, 8, 36), [0, y * (h / 0.95), d / 2 + 0.007]);

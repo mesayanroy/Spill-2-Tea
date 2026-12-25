@@ -5,7 +5,7 @@ import { set, useStore } from '../store';
 
 /** One line for the pet. Arrows pick a suggestion, Tab takes it, Enter says it. */
 export function Command() {
-  const { pet, commanding } = useStore(), [text, setText] = useState(''), [at, setAt] = useState(0), said = useRef<string[]>([]);
+  const { pet, commanding, touch } = useStore(), [text, setText] = useState(''), [at, setAt] = useState(0), said = useRef<string[]>([]);
   const ideas = pet && commanding ? suggest(text, pet.needs.trust) : [];
   useEffect(() => { if (commanding) { setText(''); setAt(0); } }, [commanding]);
   if (!pet || !commanding) return null;
@@ -21,6 +21,7 @@ export function Command() {
           else if (e.key === 'ArrowDown') { e.preventDefault(); setAt((n) => (n + 1) % Math.max(1, ideas.length)); }
           else if (e.key === 'ArrowUp') { e.preventDefault(); if (!text && said.current[0]) setText(said.current[0]); else setAt((n) => (n + ideas.length - 1) % Math.max(1, ideas.length)); }
         }} />
+      {touch && <button className="primary" onMouseDown={(e) => { e.preventDefault(); }} disabled={!text.trim()}>Say it</button>}
       <ul id="ideas">{ideas.map((x, i) => <li key={x} className={i === at ? 'on' : ''} onMouseDown={(e) => { e.preventDefault(); setText(x); setAt(0); }}>{x}</li>)}</ul>
     </form>
   );

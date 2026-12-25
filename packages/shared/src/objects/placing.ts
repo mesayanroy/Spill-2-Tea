@@ -30,7 +30,7 @@ export function misplaced(item: Item, s: FloorSpot, others: readonly { item: Ite
     if (!wall) return 'no_wall';
     if (DOORS.some((d) => d.axis === along && Math.abs(d.wall - at) < 0.3 && Math.abs(d.centre - c) < d.width / 2 + half + 0.1)) return 'door';
     if (WINDOWS.some((w) => w.axis === along && Math.abs(w.wall - at) < 0.3 && Math.abs(w.centre - c) < w.width / 2 + half + 0.25)) return 'window';
-    if (OBJECTS.some((o) => ['picture', 'mirror', 'wardrobe', 'whiteboard', 'fridge', 'shelf', 'switch', 'mandir', 'rack', 'tv', 'film_screen', 'scoreboard', 'hoop', 'goal'].includes(o.model.kind) && over(f, footprint(o), 0.06))) return 'taken';
+    if (OBJECTS.some((o) => ['picture', 'mirror', 'wardrobe', 'whiteboard', 'fridge', 'shelf', 'switch', 'mandir', 'rack', 'tv', 'film_screen', 'scoreboard', 'hoop', 'goal', 'poster', 'garland', 'barre', 'lockers', 'ladder', 'brooms', 'umbrellas', 'wall_shelf', 'plate_tree', 'boxes', 'clock'].includes(o.model.kind) && over(f, footprint(o), 0.06))) return 'taken';
     return others.some((o) => o.item.stands === 'wall' && over(f, spotPrint(o.item, o.spot), 0.06)) ? 'taken' : null;
   }
   if (!ROOMS[room].some((r) => f.x0 >= r[0] + 0.13 && f.x1 <= r[2] - 0.13 && f.z0 >= r[1] + 0.13 && f.z1 <= r[3] - 0.13)) return 'wall';

@@ -1,4 +1,4 @@
-import { OBJECTS, type CookView, type GameView, type PairView, type Pose, type RoomId, type ThingView } from '@s2t/shared';
+import { OBJECTS, type CookView, type GameView, type PairView, type Placed, type Pose, type RoomId, type ThingView } from '@s2t/shared';
 import type { Body } from './avatar/Body';
 
 /** Live values read and written every frame. Kept out of React on purpose. */
@@ -15,8 +15,8 @@ export const live = {
   doors: new Map<string, number>(),
   /** Voice level of each side, 0 to 1. */
   talk: { me: 0, partner: 0 },
-  /** Set by the server when a move was refused. */
-  correct: null as { x: number; z: number } | null,
+  /** Set when the server puts me somewhere, and the number of the last time I followed. */
+  correct: null as Placed | null, placed: 0,
   /** "object/anchor" for each, and what they are doing or carrying. */
   seat: { me: '', partner: '' }, busy: { me: '', partner: '' }, carry: { me: '', partner: '' },
   /** When each began what they are busy with, on the server's clock. */
@@ -26,6 +26,12 @@ export const live = {
   cook: null as CookView | null,
   /** The game being played in the games room. */
   game: null as GameView | null,
+  /** The part of the world whose time the house keeps, and whether it rains there. */
+  tz: 'UTC', rain: false,
+  /** Set for pictures and tests: an hour of the day, and rain from 0 to 1, whatever the server says. */
+  forced: { hour: null as number | null, rain: null as number | null },
+  /** Worked out each frame by the sky: the hour, how hard it rains, how wet the ground is and how much the lamps are needed, all but the first from 0 to 1. */
+  sky: { hour: 17.6, rain: 0, wet: 0, dusk: 0.5, ready: false },
   /** Which lamps and machines are on. */
   on: new Map(OBJECTS.flatMap((o) => (o.power ? [[o.id, o.power.start] as [string, boolean]] : []))),
   things: new Map<string, ThingView>(), thingsVersion: '', partnerId: '',

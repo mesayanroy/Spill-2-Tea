@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { couple, face, free, photo, pick, snap, together, walkTo } from './helpers';
 
-type P = { s2t: { live: { pet: { x: number; z: number; act: string; ball: number }; me: { x: number; z: number }; busy: { me: string } }; store: { getState: () => { pet: { name: string; needs: { trust: number; food: number }; tricks: string[]; rules: { text: string }[] } | null } } } };
+type P = { s2t: { live: { pet: { x: number; z: number; act: string; ball: number }; me: { x: number; z: number }; busy: { me: string; partner: string } }; store: { getState: () => { pet: { name: string; needs: { trust: number; food: number }; tricks: string[]; rules: { text: string }[] } | null } } } };
 const pet = (p: Page) => p.evaluate(() => { const { live, store } = (window as unknown as P).s2t, c = store.getState().pet; return { ...live.pet, far: Math.hypot(live.pet.x - live.me.x, live.pet.z - live.me.z), tricks: c?.tricks ?? [], trust: c?.needs.trust ?? 0, name: c?.name ?? '' }; });
 async function command(p: Page, text: string) {
   await p.keyboard.press('c');
@@ -39,6 +39,8 @@ test('a pet moves in with a yes from both, listens to both, and is looked after 
   await pick(b, 'e', [p.x, p.z, 0.35], 'Stroke');
   await b.waitForTimeout(1500);
   await Promise.all([photo(b, 'p-stroke'), photo(a, 'p-stroke-seen')]);
+  await b.keyboard.press('x'); // someone in the middle of something cannot be asked
+  await expect.poll(() => a.evaluate(() => (window as unknown as P).s2t.live.busy.partner)).toBe('');
   await free(b);
 
   await command(a, 'fetch ball'); // needs more trust than they have

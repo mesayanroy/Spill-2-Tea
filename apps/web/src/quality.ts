@@ -13,12 +13,16 @@ export const QUALITY: Record<Quality, Settings> = {
 const KEY = 's2t.quality';
 const known = (v: string | null): Quality | null => (v === 'low' || v === 'medium' || v === 'high' ? v : null);
 
+/** Phones and tablets: many small dots and a chip that shares its warmth with your hands. */
+export const handheld = (): boolean => matchMedia('(pointer: coarse)').matches;
+/** Pixels per point. A small screen gets more of them, so that about as many are drawn on every handheld. */
+export const sharpness = (q: Quality): number => (handheld() ? Math.min(q === 'low' ? 1.6 : 2, Math.max(1, Math.sqrt((q === 'low' ? 8e5 : 1.3e6) / (innerWidth * innerHeight)))) : QUALITY[q].dpr);
 /** An explicit choice, from the address (for tests) or remembered from the menu. */
 export const chosenQuality = (): Quality | null =>
   known(new URLSearchParams(location.search).get('quality')) ?? known(localStorage.getItem(KEY));
 /** What this machine managed last time, so it is not tried out again on every visit. */
 const AUTO = 's2t.quality.auto';
-export const autoQuality = (): Quality | null => known(localStorage.getItem(AUTO));
+export const autoQuality = (): Quality | null => known(localStorage.getItem(AUTO)) ?? (handheld() ? 'low' : null);
 export const rememberAuto = (q: Quality): void => { localStorage.setItem(AUTO, q); };
 export const rememberQuality = (q: Quality): void => { localStorage.setItem(KEY, q); };
 

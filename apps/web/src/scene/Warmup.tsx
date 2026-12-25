@@ -7,6 +7,8 @@ import { live } from '../world';
 
 const PATIENCE = 25_000, STEADY = 6, PROBE = 36;
 let loading = false;
+/** How far the door is, for measuring. */
+export const door = { stage: '' };
 THREE.DefaultLoadingManager.onStart = () => { loading = true; };
 THREE.DefaultLoadingManager.onLoad = () => { loading = false; };
 
@@ -35,11 +37,13 @@ function textures(of: THREE.Object3D): THREE.Texture[] {
 export function Warmup({ effects }: { effects: boolean }) {
   const { gl, scene, camera } = useThree(), quality = useStore((s) => s.quality);
   const s = useRef({ stage: 'load' as 'load' | 'compile' | 'upload' | 'steady' | 'probe' | 'open', since: 0, queue: [] as THREE.Texture[], frames: 0, time: 0 });
+  useEffect(() => { gl.debug.checkShaderErrors = import.meta.env.DEV; }, [gl]); // asking each shader for its mistakes makes the page wait for it
   useEffect(() => { set({ ready: false }); return () => { scene.visible = true; }; }, [scene]);
   // A new level means new shaders, so start over. Only happens behind the closed door.
   useEffect(() => { if (s.current.stage !== 'open') { s.current.stage = 'load'; s.current.frames = 0; } }, [quality]);
   useFrame((_, dt) => {
     const m = s.current;
+    door.stage = m.stage;
     if (m.stage === 'open') return;
     m.since ||= performance.now();
     const late = performance.now() - m.since > PATIENCE;

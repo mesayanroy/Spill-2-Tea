@@ -12,3 +12,6 @@ assets-inbox/**
 !assets-inbox/**/
 !assets-inbox/**/README.md
 apps/server/data/
+# Links to the hosting projects of this machine
+.vercel/
+.railway/

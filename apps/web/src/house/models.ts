@@ -1,5 +1,6 @@
 import type { HouseObject, ModelKind } from '@s2t/shared';
 import * as THREE from 'three';
+import { EXTRAS, guitarBody, kettlebell } from './extras';
 import { FITTINGS } from './fittings';
 import { PLAY } from './games';
 import { TRIMMINGS } from './trimmings';
@@ -31,6 +32,7 @@ const MAKE: Record<ModelKind, Make> = {
     }
   },
   party_lights(k, o, w, h, d) { k.box(wood(o), w, h, d, [0, 0, 0], 0.012); for (const [y, r] of [[0.32, 0.17], [0.72, 0.12], [0.98, 0.06]] as const) { k.put(paint('#1c1c1e', 0.8), new THREE.CylinderGeometry(r, r, 0.012, 32), [0, y, d / 2], [Math.PI / 2, 0, 0]); k.put(M.brass, new THREE.TorusGeometry(r, 0.005, 8, 40), [0, y, d / 2 + 0.006]); } },
+  ...EXTRAS,
   ...FITTINGS,
   ...GYM,
   ...PLAY,
@@ -218,16 +220,19 @@ export function dish(dirty: boolean, colour = '#dba63f', how: 'plate' | 'bowl' |
 }
 
 /** Held between two hands: a bar with plates, a cloth being folded, the handle of a cable. Along x, centred. */
-export function wideTools(): Record<'bar' | 'cloth' | 'handle', THREE.Group> {
+export function wideTools(): Record<'bar' | 'cloth' | 'handle' | 'grip' | 'kettle' | 'guitar', THREE.Group> {
   const make = (f: (k: Kit) => void) => { const k = new Kit(); f(k); return new THREE.Group().add(...k.build()); };
   return {
     bar: make((k) => { barbell(k); }),
+    grip: make((k) => { k.put(paint('#2a2b2e', 0.6), new THREE.CylinderGeometry(0.015, 0.015, 0.5, 14), [0, 0, 0], [0, 0, Math.PI / 2]); }),
+    kettle: make((k) => { kettlebell(k, '#c4703f', 0, -0.255, 0); }),
+    guitar: make((k) => { guitarBody(k); }),
     handle: make((k) => { k.put(paint('#2a2b2e', 0.6), new THREE.CylinderGeometry(0.015, 0.015, 0.62, 14), [0, 0, 0], [0, 0, Math.PI / 2]); k.rod(paint('#c3c8ca', 0.3, 0.9), 0.004, 3, [0, 0.02, 0]); }),
     cloth: make((k) => { const g = new THREE.PlaneGeometry(1, 0.42, 16, 8), p = g.getAttribute('position'); for (let i = 0; i < p.count; i++) p.setZ(i, 0.02 * Math.sin(p.getX(i) * 19) + 0.012 * Math.sin(p.getY(i) * 17 + p.getX(i) * 6)); g.computeVertexNormals(); const m = fabric('#efe8db'); m.side = THREE.DoubleSide; k.put(m, g, [0, -0.19, 0]); }),
   };
 }
 /** What a right hand holds, with the grip at the origin and forward along +z. */
-export type Tool = 'knife' | 'spatula' | 'cup' | 'spoon' | 'toothbrush' | 'brush' | 'can' | 'iron' | 'pen' | 'book' | 'dumbbell';
+export type Tool = 'knife' | 'spatula' | 'cup' | 'spoon' | 'toothbrush' | 'brush' | 'can' | 'iron' | 'pen' | 'book' | 'dumbbell' | 'glove';
 export function handTools(): Record<Tool, THREE.Group> {
   const steel = paint('#cfd3d6', 0.22, 0.95), wood = paint('#6b4630', 0.6), clay = paint('#e9e0cf', 0.35), tea = paint('#8a5227', 0.25);
   const make = (f: (k: Kit) => void) => { const k = new Kit(); f(k); return new THREE.Group().add(...k.build()); };
@@ -244,6 +249,7 @@ export function handTools(): Record<Tool, THREE.Group> {
       for (const s of [-1, 1]) { k.put(paint('#7d2f45', 0.8), new THREE.BoxGeometry(0.15, 0.006, 0.21), [s * 0.074, 0, 0], [0, 0, s * 0.16]); k.put(paint('#fbf6ea', 0.95), new THREE.BoxGeometry(0.138, 0.014, 0.196), [s * 0.071, 0.01, 0], [0, 0, s * 0.16]); for (let i = 0; i < 11; i++) k.put(paint('#8c857c', 1), new THREE.BoxGeometry(0.1 - (i % 4) * 0.012, 0.0006, 0.003), [s * 0.071, 0.0177, -0.078 + i * 0.0155], [0, 0, s * 0.16]); }
     }),
     dumbbell: make((k) => { dumbbell(k, 0, 0, 0.02); }),
+    glove: make((k) => { const red = paint('#b3262e', 0.35); k.put(red, new THREE.SphereGeometry(0.082, 22, 16).scale(0.86, 0.92, 1.12), [0, 0, 0.015]); k.put(red, new THREE.SphereGeometry(0.036, 14, 10).scale(0.9, 0.9, 1.4), [0, 0.05, 0.0]); k.put(red, new THREE.CylinderGeometry(0.05, 0.056, 0.1, 22), [0, 0, -0.085], [Math.PI / 2, 0, 0]); k.put(paint('#f6efe0', 0.6), new THREE.CylinderGeometry(0.0575, 0.0575, 0.03, 22), [0, 0, -0.115], [Math.PI / 2, 0, 0]); }),
     spoon: make((k) => { k.put(steel, new THREE.CylinderGeometry(0.003, 0.004, 0.13, 8), [0.04, 0, 0.03], [0, 0, -Math.PI / 2]); k.put(steel, new THREE.SphereGeometry(0.02, 16, 10).scale(1.3, 0.35, 0.95), [0.115, 0, 0.03]); }),
   };
 }

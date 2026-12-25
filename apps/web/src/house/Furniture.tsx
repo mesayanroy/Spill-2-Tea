@@ -1,4 +1,4 @@
-import { OBJECTS, type RoomId } from '@s2t/shared';
+import { OBJECTS, ROOMS, type RoomId } from '@s2t/shared';
 import { useFrame } from '@react-three/fiber';
 import { useMemo, useRef } from 'react';
 import type { Group } from 'three';
@@ -11,7 +11,7 @@ export function Furniture() {
   const rooms = useMemo(() => {
     const kits = new Map<RoomId, Map<string, Kit>>();
     for (const o of OBJECTS) { // big rooms in pieces, so that what is behind you is not drawn
-      const cells = kits.get(o.room) ?? new Map<string, Kit>(), cell = `${Math.floor(o.at[0] / 7.5)}/${Math.floor(o.at[2] / 9)}`, k = cells.get(cell) ?? new Kit();
+      const cells = kits.get(o.room) ?? new Map<string, Kit>(), [x, z] = ROOMS[o.room][0]!, cell = `${Math.floor((o.at[0] - x) / 8)}/${Math.floor((o.at[2] - z) / 11)}`, k = cells.get(cell) ?? new Kit();
       furnish(k, o); cells.set(cell, k); kits.set(o.room, cells);
     }
     return [...kits].map(([id, cells]) => ({ id, meshes: [...cells.values()].flatMap((k) => k.build(true)) }));

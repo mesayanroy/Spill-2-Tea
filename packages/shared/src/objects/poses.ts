@@ -19,6 +19,10 @@ export type RolePose = {
   crouch?: number;
   /** Sitting: how far the legs push away, 0 to 1. */
   push?: number;
+  /** Sitting: how far the seat has rolled back, in metres. */
+  slide?: number;
+  /** Sitting on a bike: where the pedals are, in turns. */
+  pedal?: number;
   /** Where the feet (or hips, on furniture) are from the anchor: left, up, forward. */
   at: Vec3; yaw: number; clip: string;
   /** Lean and turn in degrees: [forward, to the left, turn to the left]. */
