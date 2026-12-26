@@ -1,11 +1,13 @@
-import { SETS, SET_IDS, type Meet, type SignalMsg, type Placed, CODE_REPLACED, INTERP_DELAY_MS, InterpBuffer, LEVELS_OF_TRUST, PAIRS, TICKS_PER_SEC, itemById, type Asked, type ChatLine, type CookView, type GameView, type Doorstep, type LifeView, type Look, type MoveMsg, type NoteRead, type PairId, type PairView, type PetCard, type PetSays, type PetView, type PlayerView, type Pose, type Reaction, type ThingView, type Unwrapped, type WishName, type WishOf, type WorkResult } from '@s2t/shared';
+import { SETS, SET_IDS, type Meet, type SignalMsg, type PhotoMsg, type Placed, CODE_REPLACED, INTERP_DELAY_MS, InterpBuffer, LEVELS_OF_TRUST, PAIRS, TICKS_PER_SEC, itemById, type Asked, type ChatLine, type CookView, type GameView, type Doorstep, type LifeView, type Look, type MoveMsg, type NoteRead, type PairId, type PairView, type PetCard, type PetSays, type PetView, type PlayerView, type Pose, type Reaction, type ThingView, type Unwrapped, type WishName, type WishOf, type WorkResult } from '@s2t/shared';
 import { Client, type Room } from '@colyseus/sdk';
 import { get, set, tell, unlock } from '../store';
 import { live, serverNow } from '../world';
 import { SERVER, api, beSomebody, forget, isGuest, putAway, signOut, token, wake } from './account';
+import { cityName, isCity, type Trip } from '@s2t/shared/city';
+import { photoArrived } from '../city/album';
 import { hangUp, heardSignal, heardSpeech, voiceChanged } from './voice';
 
-type HomeStateView = { players: Map<string, PlayerView>; things: Map<string, Omit<ThingView, 'spot'> & { x: number; y: number; z: number; yaw: number }>; on: Map<string, boolean>; tuned?: Map<string, string>; pair?: PairView; cook?: CookView; game?: GameView; pet?: PetView & { bx: number; bz: number }; tz: string; rain: boolean; rainy: boolean };
+type HomeStateView = { players: Map<string, PlayerView>; things: Map<string, Omit<ThingView, 'spot'> & { x: number; y: number; z: number; yaw: number }>; on: Map<string, boolean>; tuned?: Map<string, string>; trip?: string; pair?: PairView; cook?: CookView; game?: GameView; pet?: PetView & { bx: number; bz: number }; tz: string; rain: boolean; rainy: boolean };
 type Room_ = Room<unknown, HomeStateView>;
 
 let room: Room_ | null = null;
@@ -38,8 +40,8 @@ export async function joinHome(code: string, p: Person): Promise<void> { await b
 export async function leaveHouse(): Promise<void> {
   const r = room, s = get();
   room = null; hangUp(); unlock();
-  set({ phase: 'left', error: null, homeOf: s.partner ? `${s.name} and ${s.partner.name}` : s.name, reconnecting: false, partner: null, chat: [], chatOpen: false, unread: 0, asked: null, waiting: null, panel: null, draft: null, moment: null, cooking: null, goal: null, start: null, meet: null, life: null, gains: null, busy: '', seated: false });
-  live.pair = null; live.route = [];
+  set({ phase: 'left', zone: '', partnerZone: '', trip: '', ride: '', view: 'eyes', error: null, homeOf: s.partner ? `${s.name} and ${s.partner.name}` : s.name, reconnecting: false, partner: null, chat: [], chatOpen: false, unread: 0, asked: null, waiting: null, panel: null, draft: null, moment: null, cooking: null, goal: null, start: null, meet: null, life: null, gains: null, busy: '', seated: false });
+  live.pair = null; live.route = []; live.zone = live.partnerZone = ''; live.trip = null;
   await r?.leave().catch(() => { /* it is closed already */ });
 }
 /** Without accounts a home hangs on the key in this browser. That key is put away, and a new home or a room code can be tried. */
@@ -101,13 +103,20 @@ function wire(r: Room_, me: string) {
   r.onMessage<ChatLine>('chat', (line) => set((s) => ({ chat: [...s.chat, line].slice(-200), unread: s.chatOpen || line.from === me ? s.unread : s.unread + 1 })));
   r.onMessage<string>('chat_deleted', (id) => set((s) => ({ chat: s.chat.filter((l) => l.id !== id) })));
   live.placed = 0; live.correct = null;
-  r.onMessage<Placed>('correct', (p) => { live.correct = p; });
+  let placedAs = 0;
+  r.onMessage<Placed>('correct', (p) => { live.correct = p; placedAs = p.n; });
   hear(r);
   r.onStateChange((state) => {
     mirror(state, me);
     const mine = state.players.get(me);
+    if (mine && (mine.zone !== live.zone || !placed)) { // through the gate, one way or the other
+      if (placed || mine.zone) { Object.assign(live.me, mine.zone ? { x: mine.cx, y: mine.cy, z: mine.cz, yaw: mine.cyaw, look: mine.cyaw } : { x: mine.x, y: mine.y, z: mine.z, yaw: mine.yaw, look: mine.yaw }, { pitch: 0, speed: 0 }); live.correct = null; live.placed = placedAs; live.route = []; }
+      live.zone = mine.zone; buffer = new InterpBuffer(INTERP_DELAY_MS); lastT = -1; still = null; last = '';
+      set({ zone: mine.zone, view: 'eyes', cityReady: false, goal: null, start: null, meet: null, panel: null });
+    }
     if (mine && !placed) {
       placed = true;
+      if (!mine.zone)
       Object.assign(live.me, { x: mine.x, y: mine.y, z: mine.z, yaw: mine.yaw, look: mine.look, pitch: 0, speed: 0 });
       set({ phase: 'home', avatar: mine.avatar, reconnecting: false });
     }
@@ -116,11 +125,12 @@ function wire(r: Room_, me: string) {
     state.players.forEach((p, id) => { if (id !== me) other = p; });
     const p = other as PlayerView | null, was = get().partner;
     if (!p) { if (was) { set({ partner: null }); buffer = new InterpBuffer(INTERP_DELAY_MS); still = null; lastT = -1; } return; }
+    if (p.zone !== live.partnerZone) { live.partnerZone = p.zone; buffer = new InterpBuffer(INTERP_DELAY_MS); lastT = -1; still = null; if (was?.online && get().phase === 'home') tell(p.zone ? `${p.name} ${isCity(p.zone) ? `is out in ${cityName(p.zone)}` : 'has gone out'}.` : `${p.name} is home again.`); set({ partnerZone: p.zone }); }
     if (was && was.asleep !== p.asleep) { buffer = new InterpBuffer(INTERP_DELAY_MS); lastT = -1; }
     if (!was || was.online !== p.online || was.asleep !== p.asleep || was.name !== p.name || was.avatar !== p.avatar) set({ partner: { name: p.name, avatar: p.avatar, online: p.online, asleep: p.asleep } });
     if (p.t !== lastT) {
       lastT = p.t;
-      still = { x: p.x, y: p.y, z: p.z, yaw: p.yaw, look: p.look, pitch: p.pitch, speed: p.speed };
+      still = { ...(p.zone ? { x: p.cx, y: p.cy, z: p.cz, yaw: p.cyaw } : { x: p.x, y: p.y, z: p.z, yaw: p.yaw }), look: p.look, pitch: p.pitch, speed: p.speed };
       if (p.t > 0) buffer.push(still, p.t, performance.now());
     }
   });
@@ -145,7 +155,9 @@ const SORRY: Record<string, string> = {
   no_room: 'There is no room left on it.', enough_work_today: 'Three sessions are enough for today.', not_enough_coins: 'You do not have enough coins for that yet.', go_to_shop: 'The shop is in the inventory room.',
   no_pet: 'There is no pet here yet.', one_pet: 'You already have a pet.', enough_rules: 'Five standing rules are enough. Let one go first.',
   no_partner_yet: 'Wait until your partner has moved in.', mood_is_fine: 'They are doing all right. A hug is always welcome.', not_for_you: 'That one is not for you.',
-  shelves_full: 'The shelves are full.', enough_notes: 'There are enough notes up. Read a few first.', gone: 'Somebody already took it.', not_yours: 'That one belongs to your partner.', not_there: 'It does not fit there.', one_car: 'There is already a car in the drive.', closet_full: 'That wardrobe is full of made-to-measure things already.',
+  shelves_full: 'The shelves are full.', enough_notes: 'There are enough notes up. Read a few first.', gone: 'Somebody already took it.', not_yours: 'That one belongs to your partner.', not_there: 'It does not fit there.', one_car: 'There is already a car in the drive.', go_to_door: 'That works at the front door.', come_over: 'They have to be here with you for that.', not_sold_here: 'They do not sell that here.', own_flat: 'That one is yours already.', down_first: 'Go down to the street first.', so_near: 'That is just around the corner. Walk!',
+  no_such_ticket: 'There is no line to there.', enough_tickets: 'You have a drawer full of tickets already.', no_ticket: 'You need a ticket first.', security_first: 'First through security, please.', bus_moving: 'Wait until it stands.', partner_rides: 'Your partner has a ride under way. Join them, or wait until it is over.', partner_out: 'They are out in the city.', partner_home: 'They are at home.', enough_photos: 'That is a lot of pictures. Give them a minute.',
+  closet_full: 'That wardrobe is full of made-to-measure things already.',
 };
 /** Everything the server says that is not part of the shared picture of the house. */
 function hear(r: Room_) {
@@ -175,6 +187,11 @@ function hear(r: Room_) {
   });
   r.onMessage<SignalMsg>('signal', heardSignal); r.onMessage<Uint8Array>('speech', heardSpeech);
   r.onMessage<Meet>('meet', (meet) => { set({ meet }); });
+  r.onMessage<PhotoMsg>('photo', (m) => { photoArrived(m, get().partner?.name ?? 'your partner'); });
+  r.onMessage<{ name: string; by: string }>('flat_bought', ({ name, by }) => tell(`${by} has bought a home for you two: ${name}. You have a key.`));
+  r.onMessage<{ to: string; by: string; from: string }>('ticket_for_you', ({ to, by, from }) => tell(`${from} has a ${by === 'flight' ? 'plane' : 'coach'} ticket for you, to ${isCity(to) ? cityName(to) : to}.`));
+  r.onMessage<{ amount: number; from: string }>('coins_for_you', ({ amount, from }) => tell(`${from} sent you ${amount} coins.`));
+  r.onMessage<{ zone: string; kind: string; name: string }>('arrived', ({ zone, kind, name }) => tell(kind === 'flight' || kind === 'coach' ? `Welcome to ${isCity(zone) ? cityName(zone) : name}.` : `You are there: ${name}.`));
   r.onMessage<string>('sorry', (why) => tell(SORRY[why] ?? 'That did not work. Try again.'));
   r.onMessage<NonNullable<ReturnType<typeof get>['work']>>('work', (work) => { unlock(); set({ work, panel: 'work' }); });
   r.onMessage<WorkResult>('work_result', (result) => set({ result, work: null, panel: 'result' }));
@@ -191,6 +208,9 @@ const dressed = { me: '', partner: '' };
 function mirror(state: HomeStateView, me: string) {
   live.partnerId = '';
   state.players.forEach((p, id) => { const who = id === me ? 'me' : 'partner'; live.seat[who] = p.seat; if (live.busy[who] !== p.busy) { live.busy[who] = p.busy; live.since[who] = serverNow(); } live.carry[who] = p.carry; if (id !== me) live.partnerId = id; });
+  state.players.forEach((p, id) => { const who = id === me ? 'me' : 'partner'; if (who === 'me' && p.zone && p.spot !== live.spot.me && p.spot.startsWith('rest:')) Object.assign(live.me, { x: p.cx, y: p.cy, z: p.cz, yaw: p.cyaw }); live.spot[who] = p.spot; live.having[who] = p.having; live.ride[who] = p.ride; if (id === me) live.cleared = p.cleared; });
+  if (get().trip !== (state.trip ?? '')) { live.trip = state.trip ? (JSON.parse(state.trip) as Trip) : null; set({ trip: state.trip ?? '' }); }
+  if (get().ride !== live.ride.me || get().cleared !== live.cleared) set({ ride: live.ride.me, cleared: live.cleared });
   if (!live.partnerId) live.seat.partner = live.busy.partner = live.carry.partner = '';
   state.players.forEach((p, id) => { const who = id === me ? 'me' : 'partner'; if (p.outfit && dressed[who] !== p.outfit) { dressed[who] = p.outfit; const look = JSON.parse(p.outfit) as Look; set((s) => ({ looks: { ...s.looks, [who]: look } })); } });
   const p = state.pair, c = state.cook, s = get();
@@ -213,7 +233,7 @@ function mirror(state: HomeStateView, me: string) {
   live.things.clear();
   state.things.forEach((t, id) => { live.things.set(id, { kind: t.kind, what: t.what, place: t.place, by: t.by, to: t.to, dirty: t.dirty, spot: t.place === 'floor' ? { x: t.x, y: t.y, z: t.z, yaw: t.yaw } : null }); });
   live.thingsVersion = [...live.things].map(([id, t]) => `${id}${t.place}${t.dirty}${t.spot ? [t.spot.x, t.spot.z, t.spot.yaw].join() : ''}`).join() + live.carry.me + live.carry.partner;
-  const moment = live.pair && !live.pair.stopAt ? live.pair.action : null, seated = !!live.seat.me, busy = live.busy.me;
+  const moment = live.pair && !live.pair.stopAt ? live.pair.action : null, seated = !!live.seat.me || !!live.spot.me, busy = live.busy.me || (live.zone ? live.having.me : '');
   if (moment !== s.moment || seated !== s.seated || busy !== s.busy) set({ moment, seated, busy });
   const step = live.cook, myStep = !!step && step[step.step % 2 ? 'stir' : 'chop'] === me;
   if (!step !== !s.cooking || step?.step !== s.cooking?.step || step?.stepAt !== s.cooking?.stepAt) set({ cooking: step ? { recipe: step.recipe, step: step.step, stepAt: step.stepAt, mine: myStep } : null });
@@ -227,10 +247,11 @@ export const stopAll = (): void => {
   room?.send('stop');
 };
 export const ask = (action: PairId, object?: string): void => { wish('ask', { action, object }); };
-export const askLabel = (action: string): string => (action === 'adopt' ? 'Bring a pet home' : PAIRS[action as PairId].label);
+export const askLabel = (action: string): string => (action === 'adopt' ? 'Bring a pet home' : action === 'treat' ? 'Your treat' : PAIRS[action as PairId].label);
 export { serverNow };
 
-export const partnerPose = (now: number): Pose | null => buffer.at(now) ?? still;
+/** Null while the other is somewhere else: out while I am at home, or in another city. */
+export const partnerPose = (now: number): Pose | null => (live.partnerZone === live.zone ? buffer.at(now) ?? still : null);
 
 /** Called every frame. Sends 15 times a second while something changes, and once a second otherwise. */
 export function sendMove(now: number): void {
@@ -243,10 +264,11 @@ export function sendMove(now: number): void {
   const key = JSON.stringify(msg);
   if (key === last && now - lastSent < 1000) return;
   last = key; lastSent = now;
-  room.send('move', { ...msg, t: Math.round(performance.timeOrigin + now) });
+  room.send(live.zone ? 'roam' : 'move', { ...msg, t: Math.round(performance.timeOrigin + now) });
 }
 
 export const signal = (msg: SignalMsg): void => { room?.send('signal', msg); };
+export const sendPhoto = (msg: PhotoMsg): void => { room?.send('photo', msg); };
 export const speak = (sound: Uint8Array): void => { room?.sendBytes('speech', sound); };
 export const inRoom = (): boolean => !!room;
 export const say = (text: string): void => { room?.send('chat', { text }); };

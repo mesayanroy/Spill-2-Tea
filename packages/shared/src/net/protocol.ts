@@ -32,9 +32,17 @@ export const MoveMsg = z.object({
   /** Number of the last `Placed` they have followed. Steps from before it no longer count. */
   n: z.number().int().min(0).max(1e9).default(0),
 });
-/** The server put someone somewhere. */
-export type Placed = { x: number; z: number; n: number };
+/** The server put someone somewhere. In the city also how high, and which way they look. */
+export type Placed = { x: number; z: number; n: number; y?: number; yaw?: number };
 export type MoveMsg = z.infer<typeof MoveMsg>;
+
+/** The same for the city, where there is more room. */
+const far = z.number().finite().min(-9000).max(9000);
+export const RoamMsg = MoveMsg.extend({ x: far, y: z.number().finite().min(-3).max(400), z: far });
+export type RoamMsg = z.infer<typeof RoamMsg>;
+/** A piece of a photograph on its way to the other. It is handed on and not kept. */
+export const PhotoMsg = z.object({ id: z.string().min(1).max(40), part: z.number().int().min(0).max(63), of: z.number().int().min(1).max(64), data: z.string().max(24_000), title: z.string().max(80), city: z.string().max(20).default('') });
+export type PhotoMsg = z.infer<typeof PhotoMsg>;
 
 /** How the two browsers find each other for a voice chat. The server hands it to the partner unread and keeps nothing. */
 export const SignalMsg = z.object({ kind: z.enum(['offer', 'answer', 'ice', 'relay']), data: z.string().max(20_000) });
@@ -62,6 +70,14 @@ export type PlayerView = {
   tz: string;
   /** Has joined the voice chat. It connects once both have. */
   voice: boolean;
+  /** The city they are out in, or empty at home. `c…` is where in it. */
+  zone: string; cx: number; cy: number; cz: number; cyaw: number;
+  /** "unit#seat" while being served or resting somewhere outside, and what they are having. */
+  spot: string; having: string;
+  /** What they ride in, see `rideOf`. */
+  ride: string;
+  /** Has been through security. */
+  cleared: boolean;
 };
 /** A gift or a dish somewhere in the house. `place` is an object id, or empty while someone carries it. */
 export type ThingKind = 'gift' | 'dish' | 'note' | 'item';
@@ -111,7 +127,31 @@ export const Wish = {
   shoot: ShootMsg,
   /** Dives or jumps to stop the other's ball. */
   guard: GuardMsg,
-  buy: z.object({ item: id, key: id }),
+  /** `shop` is the one in the city, and missing at home. */
+  buy: z.object({ item: id, key: id, shop: id.optional() }),
+  /** Out of the front door into the garden, or straight up to the roof. And back in: from the door, or from wherever one is. */
+  go_out: z.object({ roof: z.boolean() }),
+  go_in: z.object({ far: z.boolean() }),
+  /** Coffee, a meal, a haircut, a film. With `treat` the other is invited to the same. */
+  order: z.object({ shop: id, service: id, key: id, treat: z.boolean() }),
+  /** Sits or lies down on something outside that is nobody's shop. */
+  rest: z.object({ x: far, y: z.number().finite().min(-3).max(400), z: far, yaw: z.number().finite(), pose: z.enum(['sit', 'lie']) }),
+  buy_flat: z.object({ flat: id, key: id }),
+  /** Up to a flat of one's own, or down to its street. */
+  lift: z.object({ flat: id, up: z.boolean() }),
+  /** Calls a cab to the kerb. */
+  cab: z.object({ kind: z.enum(['cab', 'auto']), x: far, z: far, name: z.string().trim().min(1).max(60) }),
+  hop_in: z.object({ ride: id }),
+  /** Gets out where it is now. With `skip`: sets off without waiting longer, or, once on the way, is there at once. */
+  hop_off: z.object({ skip: z.boolean() }),
+  /** `two`: one for the other as well. */
+  ticket: z.object({ to: id, by: z.enum(['flight', 'coach']), two: z.boolean(), key: id }),
+  check_in: z.object({}),
+  board: z.object({ ticket: id }),
+  coins_for: z.object({ size: z.enum(['small', 'medium', 'large']), key: id }),
+  postcard: z.object({ text: z.string().trim().min(1).max(300), key: id }),
+  /** Asks the other to come to a place in the same city. */
+  call_over: z.object({ x: far, z: far, name: z.string().trim().max(60) }),
   wrap: z.object({ owned: id, card: z.string().trim().max(200) }),
   react: z.object({ kind: z.enum(['gift', 'meal']), id, reaction: z.enum(['loved', 'nice', 'not_for_me']) }),
   work_done: z.object({ session: id, answers: z.array(z.array(z.string().max(300)).max(12)).max(6) }),
@@ -128,7 +168,7 @@ export const MOODS = { rough: 25, fine: 60, good: 85 } as const;
 /** What the pet answered to `text`. */
 export type PetSays = { text: string; say: string; by: string; ok: boolean };
 export type PetNews = PetCard | null;
-export type Meet = { x: number; z: number; from: string };
+export type Meet = { x: number; z: number; from: string; /** In the city: the name of the place. */ name?: string; zone?: string };
 export type Doorstep = { code: string | null; asking: { id: string; name: string; avatar: string } | null };
 export type Asked = { id: string; action: string; text: string; until: number };
 export type WorkResult = { pay: number; quality: number; notes: { title: string; score: number; why: string }[] };

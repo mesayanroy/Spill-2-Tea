@@ -1,6 +1,6 @@
 # Spill 2 Tea
 
-One house. Two cities. A first-person 3D home for two people who live apart.
+One house for two people who live apart, in a 3D city they can walk out into.
 
 **Live:** [https://spill-2-tea.vercel.app](https://spill-2-tea.vercel.app)
 
@@ -27,7 +27,18 @@ One house. Two cities. A first-person 3D home for two people who live apart.
 | Turn furniture | `R` | Turn it |
 | Your things, chat, pet | `B` `T` `C` | Buttons at the top left |
 | Voice chat, then mute | `V` | Tap the line at the top right |
+| **Out in the city** | | |
+| Go out, or up to the roof | `E` at the front door | The yellow button at the front door |
+| Change the view: my eyes, behind me, from above | `G`, or the switch at the bottom left | View |
+| Phone: camera, selfie, photos, cabs, tickets, homes, wallet | `P` | Phone |
+| Higher and lower from above, nearer and further from behind | Mouse wheel | Higher, Lower |
+| Go home at once | `L` | The open door at the top left |
 | Help | `H` | |
+
+## The city
+The front door leads into Kolkata. There are 34 kinds of places to walk into: cafés, restaurants, shops, a hospital, a cinema, a bank, a post office. Each of you pays with your own coins.
+You can buy a flat with a terrace, ride taxis, autos and buses, take pictures together, and fly from the airport to Dehradun, Bengaluru and Hyderabad. Coaches go on to Haridwar and Rishikesh.
+How it is made: [docs/CITY.md](docs/CITY.md).
 
 ## Run it
 ```

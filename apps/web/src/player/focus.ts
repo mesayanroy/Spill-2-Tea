@@ -1,4 +1,5 @@
 import { GAMES, isGame, ASK_RANGE, DOINGS, LOW_MOOD, OBJECTS, PAIRS, REACH, VERBS, doing, footprint, itemById, reach, recipeById, setOf, roomAt, spotPrint, type PairId } from '@s2t/shared';
+import { FRONT_DOOR } from '@s2t/shared/city';
 import { get, set, tell, type Panel, unlock } from '../store';
 import { aiming, placed } from '../house/Things';
 import { ask, askLabel, wish } from '../net/session';
@@ -20,8 +21,11 @@ function hit(x0: number, y0: number, z0: number, x1: number, y1: number, z1: num
   return near <= far ? near : Infinity;
 }
 
+/** Out in the city other things can be done. The city puts its own answers here while one is out. */
+export const finder = { look: null as (() => Focus | null) | null, partner: null as (() => Focus | null) | null, /** Hears a key first, and says whether it was meant for the city. */ key: null as ((code: string) => boolean) | null };
 /** What the player is looking at, and what can be done with it. The first choice is the main one. */
 export function look(): Focus | null {
+  if (finder.look) return finder.look();
   const s = get(), me = live.me;
   if (s.moment || s.busy || !live.room) return null;
   const c = Math.cos(me.pitch), d: [number, number, number] = [Math.sin(me.look) * c, Math.sin(me.pitch), Math.cos(me.look) * c];
@@ -88,6 +92,8 @@ export function look(): Focus | null {
     if (near && o.id !== 'remote') choices.push({ label: near === 'tv' ? 'Use the remote' : 'Choose the music', run: panel('remote', { remote: near }) });
     if (choices.length) found.push({ far, focus: { key: o.id, name: o.name, choices } });
   }
+  const door = Math.hypot(FRONT_DOOR.x - me.x, FRONT_DOOR.z - me.z); // the way out into the city, and up to the terrace
+  if (live.room === 'entry' && door < 2.4 && !live.seat.me && Math.cos(me.look) > 0.55) found.push({ far: Math.max(0.4, door - 0.4), focus: { key: 'front_door', name: 'The front door', choices: [{ label: 'Go out into the city', run: () => wish('go_out', { roof: false }) }, { label: 'Up to the roof', run: () => wish('go_out', { roof: true }) }] } });
   const best = found.sort((a, b) => a.far - b.far)[0]?.focus ?? null;
   if (aiming.item && !best?.choices.some((c) => c.label === 'Put it away')) {
     const { spot, why, item: big } = aiming, wall = big.stands === 'wall';
@@ -100,6 +106,7 @@ const eating = (here: boolean): Choice[] => [...(here ? [{ label: 'Eat together'
 
 /** Everything two people can do where they stand, when they look at each other from nearby. */
 export function withPartner(): Focus | null {
+  if (finder.partner) return finder.partner();
   const s = get(), p = live.partner, me = live.me;
   if (!p || !s.partner?.online || s.moment || s.busy || live.seat.me) return null;
   const far = Math.hypot(p.x - me.x, p.z - me.z), off = Math.abs(Math.atan2(Math.sin(Math.atan2(p.x - me.x, p.z - me.z) - me.look), Math.cos(Math.atan2(p.x - me.x, p.z - me.z) - me.look)));

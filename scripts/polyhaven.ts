@@ -14,6 +14,7 @@ const OUT = 'apps/web/public';
 const TEXTURES = [
   'herringbone_parquet', 'laminate_floor_02', 'wood_floor', 'marble_01', 'leafy_grass',
   'painted_plaster_wall', 'oak_veneer_01', 'black_walnut_veneer_01',
+  'asphalt_02', 'concrete_pavers_02', 'grass_path_2',
 ];
 const SKIES = ['qwantani_dawn_puresky', 'qwantani_afternoon_puresky', 'belfast_sunset_puresky', 'dikhololo_night'];
 

@@ -39,7 +39,12 @@ export type RolePose = {
   contacts: Contact[];
 };
 export type PairPose = { a: RolePose; b: RolePose; /** Turns the couple slowly, degrees per second. */ turn?: number; /** Step from foot to foot: metres and seconds. */ sway?: { side: number; every: number } };
-const drawn = raw as unknown as Partial<Record<PairId, PairPose>>, awake = (r: RolePose): RolePose => ({ ...r, eyesClosed: 0.2, smile: 0.6 });
+/** Side by side for a picture, an arm around each other. */
+const photo: PairPose = {
+  a: { at: [-0.23, 0, 0], yaw: 0.12, clip: 'idle', spine: [0, 3, 0], neck: [0, 4, 0], head: [0, 7, 0], smile: 0.85, contacts: [{ hand: 'L', to: 'other', bone: 'Bip01 Spine2', offset: [0.06, 0.0, -0.13], elbow: [0.5, -0.7, -0.7], fingers: [1, 0.1, 0.1], palm: [0, 0, 1], curl: 0.12 }] },
+  b: { at: [0.23, 0, 0], yaw: -0.12, clip: 'idle', spine: [0, -3, 0], neck: [0, -4, 0], head: [0, -7, 0], smile: 0.85, contacts: [{ hand: 'R', to: 'other', bone: 'Bip01 Spine1', offset: [-0.08, 0.04, -0.13], elbow: [-0.5, -0.7, -0.7], fingers: [-1, 0.1, 0.1], palm: [0, 0, 1], curl: 0.12 }] },
+};
+const drawn = { ...(raw as unknown as Partial<Record<PairId, PairPose>>), photo } as Partial<Record<PairId, PairPose>>, awake = (r: RolePose): RolePose => ({ ...r, eyesClosed: 0.2, smile: 0.6 });
 /** Cuddling in bed is lying as in sleep, but awake. */
 export const POSES: Partial<Record<PairId, PairPose>> = drawn.sleep ? { ...drawn, bed_cuddle: { ...drawn.sleep, a: awake(drawn.sleep.a), b: awake(drawn.sleep.b) } } : drawn;
 

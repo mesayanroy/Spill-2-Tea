@@ -35,7 +35,7 @@ Every row belongs to one home, except the profile of a person.
 |---|---|
 | `profiles` | Name, avatar, job, when they confirmed being 18 or over |
 | `homes` | A home, its time zone, and whether it may rain |
-| `home_members` | Who lives where. Two seats per home, so a third member is impossible |
+| `home_members` | Who lives where. Two seats per home, so a third member is impossible. `city_place` is where somebody was in a city when they left, to come back to |
 | `invites`, `join_requests` | Room codes, and who is standing at the door |
 | `wallets`, `ledger` | Coins and hearts, and every coin that came or went |
 | `bond_state`, `care_events` | Love and trust between the two, and what they did for each other |
@@ -46,6 +46,8 @@ Every row belongs to one home, except the profile of a person.
 | `messages`, `notes` | Chat, and notes left around the house |
 | `object_state` | Lamps, curtains and machines that are on, and the station a television or music system is on |
 | `pets` | The pet, its needs and what it has learned |
+| `flats` | Homes the two have bought in a city, by whom and for how much. A flat can be bought once per home |
+| `tickets` | Tickets for a plane or a coach, whose they are and when they were used |
 | `garments`, `looks` | Clothes designed in the closet, and what each person wears |
 
 ## Rules the database keeps by itself

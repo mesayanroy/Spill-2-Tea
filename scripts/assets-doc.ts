@@ -17,6 +17,7 @@ await writeFile('docs/ASSETS.md', [
   row('avatars/masks/*', 'Colour regions painted from the avatar textures by scripts/masks.ts', 'this project, from Microsoft Rocketbox', 'MIT', RB),
   ...['female', 'male'].map((g) => row(`avatars/rocketbox-anims-${g}.glb`, 'Rocketbox', 'Microsoft', 'MIT', RB)),
   ...['female', 'male'].map((g) => row(`avatars/dance-${g}.glb`, 'Rocketbox dance clips, converted by codepawl', 'Microsoft', 'MIT', 'https://huggingface.co/datasets/codepawl/rocketbox-motions-glb')), '',
+  'The people of the city: `city/people.bin` and `city/people/*` are 28 more adults of the same library, by the same author, licence and release, made smaller and packed by `scripts/city-people.ts`.', '',
   '## Textures and skies', '',
   row('File', 'Name', 'Author', 'Licence', 'URL'), row('---', '---', '---', '---', '---'),
   ...ph.map((a) => row(`${/puresky|night/.test(a.id) ? `skies/${a.id}.hdr` : `textures/${a.id}/`}`, a.name, a.authors.join(', '), a.licence, a.url)), '',
@@ -28,5 +29,5 @@ await writeFile('docs/ASSETS.md', [
   row('Font', 'Author', 'Licence', 'URL'), row('---', '---', '---', '---'),
   row('Young Serif', 'The Young Serif Project Authors', 'SIL OFL 1.1', 'https://fontsource.org/fonts/young-serif'),
   row('Figtree', 'The Figtree Project Authors', 'SIL OFL 1.1', 'https://fontsource.org/fonts/figtree'), '',
-  '## Made in code', '', 'Terrazzo and lime-wash textures, walls, doors, windows, curtains, railings, lamps, all furniture, dishes, gifts, tools, gym machines, mirrors, stairs, blankets, the television programmes, every sound and all music, and the icon.', '',
+  '## Made in code', '', 'Terrazzo and lime-wash textures, walls, doors, windows, curtains, railings, lamps, all furniture, dishes, gifts, tools, gym machines, mirrors, stairs, blankets, the television programmes, the vehicles and their cabins (`city/vehicles.bin`, `city/cabins.bin`), the dogs, cats, cows and birds of the city (`city/animals.bin`), every sound and all music, and the icon.', '',
 ].join('\n'));

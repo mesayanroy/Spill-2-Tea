@@ -71,7 +71,8 @@ export function Player() {
   };
 
   useEffect(() => () => { world.removeCharacterController(controller); }, [world, controller]);
-  useEffect(() => bindInput(gl.domElement, voiceKey), [gl]);
+  const away = useStore((s) => !!s.zone); // the city listens to the keys itself
+  useEffect(() => (away ? undefined : bindInput(gl.domElement, voiceKey)), [gl, away]);
   useEffect(() => {
     if (!body) return;
     live.body.me = body; live.bodies.push(body);

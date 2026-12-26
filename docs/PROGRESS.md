@@ -1,6 +1,6 @@
 # Progress
 
-**Current gate: 4.** Gates 1, 2 and 3 pass. The game is live at https://spill-2-tea.vercel.app, without accounts and without an outside database. Where it runs and how to update it: Hosting, below.
+**Current gate: 4**, with the city the owner asked for (`docs/CITY.md`). Gates 1, 2 and 3 pass. The game is live at https://spill-2-tea.vercel.app, without accounts and without an outside database. Where it runs and how to update it: Hosting, below.
 
 ## Working, and how it was checked
 | What | Check |
@@ -28,6 +28,12 @@
 | Cooking and eating together and every kind of training raise health, love and trust. What it was good for is shown next to the numbers | `e2e/life.spec.ts`, 4 unit tests, 1 room test |
 | Keeping a football up on the turf, alone or together | `e2e/together.spec.ts`, photographs |
 | One house clock, four skies that glide into each other, rain with wet ground and drops on the glass, wall clocks with the real time of each of the two | `e2e/sky.spec.ts`, 1 room test, 6 unit tests, photographs of every sky, dry and wet |
+| The city outside the front door: six cities, each a few kilometres wide, with streets, traffic, people, animals, day, night and rain. Both see the same, and the house itself is unchanged. Plan and contracts: `docs/CITY.md` | 13 plan and room tests, `e2e/city.spec.ts`, photographs |
+| Shops, cafés, clinics, cinema, bank, post and more, paid from each one's own coins. A treat for two needs a yes. Buying a flat and going into it | Visited in a real browser: 32 kinds of places. Not visited: salon and police station. The bank's and the post's panels opened, but a present or a postcard was sent only in server tests |
+| Taxi, auto, city bus, coach, and a flight with ticket, security, gate and landing | `e2e/city.spec.ts` (taxi, flight), bus and coach by script with photographs |
+| Ways of looking, outside only: my eyes, behind me, from above, from my seat or from outside while riding, phone camera and selfie | `e2e/city.spec.ts`, `e2e/live.spec.ts`, photographs on laptop, tablet and phone sizes |
+| A first page on which scrolling turns the drawn plan into the city | `e2e/city.spec.ts`, photographs |
+| The rules of the city hold against attacks: money, two things at once, leaving in the middle, a database that fails once | `apps/server/test/outside-attack.test.ts`, 47 tests |
 
 ## Performance
 1080p production build, AMD Radeon integrated graphics (Ryzen 7 5800H), one player, furnished house (`scripts/perf.ts`):
@@ -47,11 +53,16 @@ Everything is compiled and uploaded behind the loading screen (`scene/Warmup.tsx
 - Holding hands: only the asker leads.
 - Sleeping fades to dark and says good morning. It does not turn the house clock forward.
 - Rain, doors, water and the kitchen make no sound yet, and nobody minds sitting in it on the balcony.
-- The garden is bare, there is no skyline.
 - There are no run or jump clips: both are drawn by a function of the stride (`stride()` in `avatar/Body.ts`). No quality menu yet (`?quality=low|medium|high`). Phones and tablets start on Low.
 
 ## Known problems
-- The browser tests run three at a time. With five, this laptop's graphics chip is starved and tests fail.
+- The city was tried on this laptop with emulated phones and a tablet, never on a real phone.
+- The two share one ride at a time, in all cities together.
+- The server does not check walls in the city, only speed, height and places. A changed client could walk through a wall, for itself only.
+- If the database fails between paying a postcard and writing it, 6 coins are lost.
+- Most street faces are European, because the free library has few others.
+- `Set off now`, pressed in the very second the taxi leaves, already counts as `Arrive at once`.
+- The browser tests run three at a time. With five, or with anything else heavy running, this laptop's graphics chip is starved and tests fail.
 - Pillow and floor weaves look coarse from very close. In the sofa cuddle a bit of one's own neckline shows.
 - Where a thick wall runs on as a thin one there is a 6.5 cm step (inventory room).
 - The main JavaScript file is 4.3 MB (1.5 MB compressed). Split it for the landing page.
@@ -91,7 +102,7 @@ Everything is compiled and uploaded behind the loading screen (`scene/Warmup.tsx
 - Game server: Vercel Sandbox `house-server` in Mumbai (bom1), port 2567. It runs the TypeScript directly, and PGlite writes to `/vercel/data/pg` on its saved disk. `api/house.ts` wakes it up when somebody opens the site.
 - It is put to sleep every 45 minutes. Players see "Reconnecting" and are back by themselves after about 11 seconds.
 - The free plan has monthly limits: 5 hours of computing, 420 GB-hours of memory, 20 GB of traffic. When one is used up, the server rests until the next month; nothing is billed. For steady use take a small server that is always on.
-- The homes exist only on that disk. There is no backup until a real database is connected (`docs/DATABASE.md`).
+- The homes exist only on that disk. Each update keeps a copy beside them (`/vercel/data/pg-before-009`), on the same disk. There is no backup elsewhere until a real database is connected (`docs/DATABASE.md`).
 
 ## Next
 Gate 4, in this order: sounds of rain, doors and water, levels and milestones, the other jobs, house rules (automation), recipe book, photo frames, onboarding, the landing page story.

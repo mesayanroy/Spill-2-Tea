@@ -1,6 +1,7 @@
 import '@fontsource/young-serif/400.css';
 import '@fontsource-variable/figtree/wght.css';
 import './ui/style.css';
+import './city/city.css';
 import { ROOM_IDS, findPath, walkRoute, type RoomId } from '@s2t/shared';
 import { lazy, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -15,6 +16,8 @@ import { wish } from './net/session';
 import { guide } from './player/guide';
 
 const Shot = lazy(() => import('./dev/Shot')), PoseLab = lazy(() => import('./dev/PoseLab')), PetLab = lazy(async () => ({ default: (await import('./dev/PetLab')).PetLab }));
+const CityLab = lazy(async () => ({ default: (await import('./dev/CityLab')).CityLab }));
+const LifeLab = lazy(async () => ({ default: (await import('./dev/LifeLab')).LifeLab }));
 
 // Test hooks: they only read state and walk your own player.
 if (new URLSearchParams(location.search).has('debug')) {
@@ -31,5 +34,5 @@ if (new URLSearchParams(location.search).has('debug')) {
 }
 
 createRoot(document.getElementById('root')!).render(
-  <Suspense fallback={null}>{location.pathname.startsWith('/dev/shot') ? <Shot /> : location.pathname.startsWith('/dev/pose') ? <PoseLab /> : location.pathname.startsWith('/dev/pet') ? <PetLab /> : <App />}</Suspense>,
+  <Suspense fallback={null}>{location.pathname.startsWith('/dev/shot') ? <Shot /> : location.pathname.startsWith('/dev/pose') ? <PoseLab /> : location.pathname.startsWith('/dev/pet') ? <PetLab /> : location.pathname.startsWith('/dev/life') ? <LifeLab /> : location.pathname.startsWith('/dev/city') ? <CityLab /> : <App />}</Suspense>,
 );

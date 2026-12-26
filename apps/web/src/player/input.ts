@@ -3,7 +3,7 @@ import { get, set, tell, unlock } from '../store';
 import { stopAll, wish } from '../net/session';
 import { aiming } from '../house/Things';
 import { guardTo, hold, inGame, letGo, myTurn, press } from '../play/play';
-import { look, withPartner, type Choice, type Focus } from './focus';
+import { finder, look, withPartner, type Choice, type Focus } from './focus';
 import { live } from '../world';
 
 const keys = new Set<string>();
@@ -47,6 +47,7 @@ export function bindInput(canvas: HTMLElement, onVoice: () => void): () => void 
   const down = (e: KeyboardEvent) => {
     if (typing()) return;
     const s = get();
+    if (!s.panel && !wheel.now && (e.code === 'KeyX' || e.code === 'Escape') && finder.key?.(e.code)) return;
     if (e.code === 'Escape' && (s.panel || wheel.now)) { if (s.panel !== 'work') set({ panel: null }); closeWheel(); return; }
     if (e.repeat) return;
     if (e.code === 'KeyX') { closeWheel(); if (s.panel === 'work') set({ panel: null, work: null }); stopAll(); return; }
@@ -55,6 +56,7 @@ export function bindInput(canvas: HTMLElement, onVoice: () => void): () => void 
     if (wheel.now && digit) { choose(Number(digit[1]) - 1); return; }
     if ((s.panel === 'map' && e.code === 'KeyM') || (s.panel === 'leave' && e.code === 'KeyL') || (s.panel === 'remote' && e.code === 'KeyF')) { set({ panel: null }); return; }
     if (s.panel) return;
+    if (finder.key?.(e.code)) { e.preventDefault(); keys.clear(); return; } // the phone and the view from above, out in the city
     if (inGame()) { if (e.code === 'Space') { e.preventDefault(); if (myTurn()) hold(); else guardTo('up'); } const way = ({ KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', KeyW: 'up', ArrowUp: 'up' } as const)[e.code as 'KeyA']; if (way) guardTo(way); if (way || e.code === 'Space' || e.code === 'KeyS' || e.code === 'ArrowDown') return; }
     if (e.code === 'Space') { // alone it is a jump, held together with walking ahead it is a run
       if (e.isTrusted && !s.locked && document.activeElement instanceof HTMLButtonElement) return; // that one is meant for the button
@@ -63,12 +65,12 @@ export function bindInput(canvas: HTMLElement, onVoice: () => void): () => void 
     }
     keys.add(e.code);
     if (e.code === 'KeyT') { e.preventDefault(); keys.clear(); unlock(); set({ chatOpen: true, unread: 0 }); }
-    if (e.code === 'KeyC' && s.pet) { e.preventDefault(); keys.clear(); set({ commanding: true }); }
+    if (e.code === 'KeyC' && s.pet && !s.zone) { e.preventDefault(); keys.clear(); set({ commanding: true }); }
     if (e.code === 'KeyR') aiming.turn++;
     if (e.code === 'KeyV') onVoice();
     if (e.code === 'KeyM') { unlock(); keys.clear(); set({ panel: 'map' }); }
     if (e.code === 'KeyL') { unlock(); keys.clear(); set({ panel: 'leave' }); }
-    if (e.code === 'KeyF') { const near = setHere(); if (near) { unlock(); keys.clear(); set({ panel: 'remote', remote: near }); } else tell('The remote works in the living room and in the ball room.'); }
+    if (e.code === 'KeyF' && !s.zone) { const near = setHere(); if (near) { unlock(); keys.clear(); set({ panel: 'remote', remote: near }); } else tell('The remote works in the living room and in the ball room.'); }
     if (e.code === 'KeyH') set({ help: !s.help });
     if (e.code === 'KeyB') { unlock(); keys.clear(); set({ panel: 'bag' }); }
     if (e.code === 'KeyE' && !wheel.now) { const f = look(); pressed = e.timeStamp; if (f) held = window.setTimeout(() => { held = 0; openWheel(look(), 'KeyE'); }, f.choices.length > 1 ? TAP : 1e7); }

@@ -6,7 +6,8 @@ import { autoQuality, chosenQuality, type Quality } from './quality';
 export type Phase = 'checking' | 'sign_in' | 'link_sent' | 'start' | 'asking' | 'entering' | 'home' | 'replaced' | 'lost' | 'left';
 export type Partner = { name: string; avatar: string; online: boolean; asleep: boolean };
 
-export type Panel = 'shop' | 'wrap' | 'bag' | 'work' | 'result' | 'unwrapped' | 'rate' | 'menu' | 'adopt' | 'pet' | 'note' | 'note_read' | 'fetch' | 'recipes' | 'closet' | 'map' | 'remote' | 'leave' | null;
+export type Panel = 'shop' | 'wrap' | 'bag' | 'work' | 'result' | 'unwrapped' | 'rate' | 'menu' | 'adopt' | 'pet' | 'note' | 'note_read' | 'fetch' | 'recipes' | 'closet' | 'map' | 'remote' | 'leave'
+  /** Out in the city. */ | 'order' | 'goods' | 'flats' | 'tickets' | 'bank' | 'postcard' | 'phone' | null;
 export type Goal = { x: number; z: number; name: string; /** Follows the partner about. */ partner?: boolean };
 type State = {
   phase: Phase; error: string | null; reconnecting: boolean;
@@ -22,6 +23,10 @@ type State = {
   sets: Record<SetId, { on: boolean; station: string }>; remote: SetId;
   /** Where I asked to be shown the way to. */
   goal: Goal | null; /** Where the way begins, when that is not where I am. */ start: Goal | null;
+  /** The city I am out in, or '' at home, and that of the partner. */
+  zone: string; partnerZone: string; /** What we have called, or ride in, as JSON. */ trip: string; ride: string; cleared: boolean;
+  /** The shop, or the flat, a panel is about. */
+  shop: string; flat: string; /** Out in the city: through my own eyes, from behind myself, from above, or through the camera of the phone. In the house it is always 'eyes'. */ view: 'eyes' | 'behind' | 'sky' | 'camera' | 'selfie'; cityReady: boolean;
   /** Whose home it was that I just walked out of. */
   homeOf: string;
   /** What the last thing we did was good for, shown for a moment. */
@@ -44,7 +49,7 @@ type State = {
 
 export const useStore = create<State>(() => ({
   phase: 'checking', error: null, reconnecting: false, memberId: null, name: '', avatar: '',
-  looks: { me: LOOK_START, partner: LOOK_START }, draft: null, partner: null, chat: [], chatOpen: false, unread: 0, voice: 'off', theirVoice: false, line: 'none', volume: Number(localStorage.getItem('s2t.volume') ?? 0.7) || 0, remote: 'tv', goal: null, start: null, homeOf: '', gains: null, meet: null,
+  looks: { me: LOOK_START, partner: LOOK_START }, draft: null, partner: null, chat: [], chatOpen: false, unread: 0, voice: 'off', theirVoice: false, line: 'none', volume: Number(localStorage.getItem('s2t.volume') ?? 0.7) || 0, remote: 'tv', goal: null, start: null, zone: '', partnerZone: '', trip: '', ride: '', cleared: false, shop: '', flat: '', view: 'eyes', cityReady: false, homeOf: '', gains: null, meet: null,
   sets: { tv: { on: false, station: '' }, speaker_1: { on: false, station: '' }, gramophone: { on: false, station: '' } }, zones: { me: 'UTC', partner: 'UTC', house: 'UTC' }, rainy: true, raining: false, quality: chosenQuality() ?? autoQuality() ?? 'medium', touch: false, locked: false, help: true, ready: false,
   pet: null, commanding: false, writing: '', reading: null, life: null, door: { code: null, asking: null }, panel: null, note: null, asked: null, waiting: null, moment: null, seated: false, busy: '', cooking: null, work: null, result: null, unwrapped: null, rate: null,
 }));

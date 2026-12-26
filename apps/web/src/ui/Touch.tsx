@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { doing } from '@s2t/shared';
 import { aiming } from '../house/Things';
+import { RIDING, VIEWS } from '../city/view';
 import { inGame, myTurn, throwing } from '../play/play';
 import { look, withPartner } from '../player/focus';
 import { input, setHere } from '../player/input';
@@ -64,7 +65,7 @@ type Now = { use: string; thing: string; more: boolean; who: string; turn: boole
 const NONE: Now = { use: '', thing: '', more: false, who: '', turn: false, game: '', legs: '', remote: false };
 /** Every action of the game for thumbs. What a button does is written on it. */
 export function Touch() {
-  const { touch, panel, chatOpen, commanding, moment, busy, seated, waiting, asked, cooking, pet, partner, ready, help, unread } = useStore();
+  const { zone, view, ride, cityReady, touch, panel, chatOpen, commanding, moment, busy, seated, waiting, asked, cooking, pet, partner, ready, help, unread } = useStore();
   const [now, setNow] = useState(NONE), [full, setFull] = useState(!!document.fullscreenElement);
   useEffect(() => { const f = () => { setFull(!!document.fullscreenElement); }; document.addEventListener('fullscreenchange', f); return () => { document.removeEventListener('fullscreenchange', f); }; }, []);
   useEffect(() => (touch ? stayAwake() : undefined), [touch]);
@@ -74,12 +75,12 @@ export function Touch() {
       const f = look(), p = withPartner(), g = live.game;
       const next: Now = { use: f?.choices[0]?.label ?? '', thing: f?.name ?? '', more: (f?.choices.length ?? 0) > 1, who: p?.name ?? '', turn: !!aiming.item,
         game: !g || !inGame() || g.over ? '' : myTurn() ? 'shoot' : g.kind === 'penalties' ? 'dive' : g.kind === 'one_on_one' ? 'jump' : '',
-        legs: live.seat.me || live.pair || live.busy.me || live.carry.me ? '' : input.stick && input.stick.z > 0.3 ? (input.run ? 'Walk' : 'Run') : 'Jump', remote: !!setHere() };
+        legs: live.spot.me || live.ride.me || view === 'sky' || live.seat.me || live.pair || live.busy.me || live.carry.me ? '' : input.stick && input.stick.z > 0.3 ? (input.run ? 'Walk' : 'Run') : 'Jump', remote: !!setHere() };
       setNow((was) => (JSON.stringify(was) === JSON.stringify(next) ? was : next));
     }, 100);
     return () => { clearInterval(t); };
-  }, [touch]);
-  if (!touch || !ready) return null;
+  }, [touch, view]);
+  if (!touch || !(zone ? cityReady : ready)) return null;
   if (panel || chatOpen || commanding) return null;
   const act = moment ?? busy, reps = !!doing(act)?.rep && !live.seat.me.endsWith('/spot'), space = cooking?.mine ? 'Cook' : now.game === 'shoot' ? (live.game && throwing(live.game) ? 'Throw' : 'Shoot') : now.game === 'jump' ? 'Jump' : reps ? 'Now' : '';
   return (
@@ -89,8 +90,9 @@ export function Touch() {
         <Key code="KeyB" name="Your things">Things</Key>
         <Key code="KeyT" name="Chat">{unread ? `${unread} new` : 'Chat'}</Key>
         <Key code="KeyM" name="Map" />
-        {pet && <Key code="KeyC" name={`Talk to ${pet.name}`}>{pet.name}</Key>}
-        <Key code="KeyL" name="Leave the house"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden><path d="M13 4H5v16h8M10 12h10M16 8l4 4-4 4" fill="none" stroke="currentColor" strokeWidth="2.2" /></svg></Key>
+        {zone && <><Key code="KeyP" name="Phone" /><Key code="KeyG" name="View"><small>View</small>{(ride ? RIDING : VIEWS).find((v) => v.id === view)?.name ?? 'My eyes'}</Key></>}
+        {pet && !zone && <Key code="KeyC" name={`Talk to ${pet.name}`}>{pet.name}</Key>}
+        <Key code="KeyL" name={zone ? 'Go home' : 'Leave the house'}><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden><path d="M13 4H5v16h8M10 12h10M16 8l4 4-4 4" fill="none" stroke="currentColor" strokeWidth="2.2" /></svg></Key>
         {!full && canFill() && <button type="button" className="key" onClick={() => void fillScreen()} aria-label="Full screen"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" fill="none" stroke="currentColor" strokeWidth="2.4" /></svg></button>}
       </div>
       <div className="keys right">
@@ -105,7 +107,7 @@ export function Touch() {
       </div>
       {help && (
         <div className="thumbs" role="dialog" aria-label="How to play">
-          <p><b>Left thumb</b> walks. Push further to hurry, or press <b>Run</b>.</p><p><b>Right thumb</b> looks around. Tap a thing to look at it. <b>Map</b> shows the way from any place to any other. The open door beside it leaves the house.</p><p>The button on the right does what it says. <b>Hold</b> it for more.</p>
+          <p><b>Left thumb</b> walks. Push further to hurry, or press <b>Run</b>.</p><p><b>Right thumb</b> looks around. Tap a thing to look at it. <b>Map</b> shows the way from any place to any other. {zone ? <><b>Phone</b> has the camera, cabs and tickets, and <b>View</b> goes from your own eyes to behind you, to high above the city.</> : 'The open door beside it leaves the house. At the front door you can step out into the city.'}</p><p>The button on the right does what it says. <b>Hold</b> it for more.</p>
           <p className="choices"><button type="button" className="primary" onClick={() => { set({ help: false }); }}>Got it</button>{!full && canFill() && <button type="button" onClick={() => { set({ help: false }); void fillScreen(); }}>Play full screen</button>}</p>
         </div>
       )}

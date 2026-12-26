@@ -3,12 +3,13 @@ import { schema, t, type SchemaType } from '@colyseus/schema';
 import {
   ASK_RANGE, ASK_SECONDS, CODE_REPLACED, ChatMsg, EXIT_SEC, HURRY_SPEED, LOW_MOOD, MOODS, MoveMsg, OBJECTS, PAIRS, POSES, REACH, RECIPES, STOVE, DRIVE, HANG, itemById, misplaced, spotPrint, RECONNECT_SECONDS, NAP_SECONDS, VERBS, Wish,
   COATS, DOINGS, GAMES, rainsAt, SCORES, WIND_UP, flightOf, isGame, standOf, type GameId, type GameView, type ShootMsg, MAX_RULES, doing, freeNear, isPair, parse, mealQuality, moveAllowed, objectById, reach, roleSpot, roomAt, spotOf, standingPlace, toHouse,
-  TRAINS, type Meet, SETS, SET_IDS, SPEECH_MAX, SignalMsg, heightAllowed, setOf, stationOf, type SetId,
+  TRAINS, type Meet, PhotoMsg, RoamMsg, SETS, SET_IDS, SPEECH_MAX, SignalMsg, heightAllowed, setOf, stationOf, type SetId,
   type Asked, type ChatLine, type DoingId, type Doorstep, type FloorSpot, type HouseObject, type NoteRead, type PairId, type ThingKind, type PairView, type Placed, type Event as PetEvent, type PetCard, type PetNeeds, type PetSays, type VerbId, type WishName, type WishOf,
 } from '@s2t/shared';
 import { randomUUID } from 'node:crypto';
 import type { Accounts } from './accounts';
 import { Refused, type Life } from './life';
+import { ANYWHERE, OUTSIDE, Outside, type CityPlace } from './outside';
 import { Brain } from './pet';
 
 export const Player = schema({
@@ -24,6 +25,9 @@ export const Player = schema({
   seat: t.string().default(''), carry: t.string().default(''), busy: t.string().default(''), outfit: t.string().default(''), tz: t.string().default('UTC'),
   /** Has joined the voice chat. */
   voice: t.boolean().default(false),
+  /** Out in the city: which one, where in it, on what seat, having what, and in what vehicle. At home `zone` is empty. */
+  zone: t.string().default(''), cx: t.number().default(0), cy: t.number().default(0), cz: t.number().default(0), cyaw: t.number().default(0),
+  spot: t.string().default(''), having: t.string().default(''), ride: t.string().default(''), cleared: t.boolean().default(false),
 }, 'Player');
 export type Player = SchemaType<typeof Player>;
 export const Thing = schema({ kind: t.string().default('gift'), what: t.string().default(''), place: t.string().default(''), by: t.string().default(''), to: t.string().default(''), dirty: t.boolean().default(false),
@@ -50,7 +54,7 @@ export const Game = schema({
   shotAt: t.number().default(0), aim: t.number().default(0), high: t.number().default(0), power: t.number().default(0),
   guard: t.string().default(''), guardAt: t.number().default(0), result: t.string().default(''), over: t.number().default(0),
 }, 'Game');
-export const HomeState = schema({ players: t.map(Player), things: t.map(Thing), pair: Pair, cook: Cook, game: Game, pet: PetState, on: t.map('boolean'), /** Station of the television, the speakers and the gramophone. */ tuned: t.map('string'), now: t.number().default(0),
+export const HomeState = schema({ players: t.map(Player), things: t.map(Thing), pair: Pair, cook: Cook, game: Game, pet: PetState, on: t.map('boolean'), /** Station of the television, the speakers and the gramophone. */ tuned: t.map('string'), /** The cab, coach or plane they have called, as JSON, see `Trip`. */ trip: t.string().default(''), now: t.number().default(0),
   /** The house clock runs in the part of the world where the home was made. `rain` is now, `rainy` is whether it may rain at all. */
   tz: t.string().default('UTC'), rain: t.boolean().default(false), rainy: t.boolean().default(true) }, 'HomeState');
 export type HomeState = SchemaType<typeof HomeState>;
@@ -79,7 +83,7 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
   private lastMove = new Map<string, number>();
   private lastChat = new Map<string, number[]>();
   private lastWish = new Map<string, number[]>();
-  private question: { id: string; action: PairId | 'adopt'; from: string; to: string; object: string; gift: string; pet?: WishOf<'adopt'>; timer: { clear: () => void } } | null = null;
+  private question: { id: string; action: string; from: string; to: string; object: string; gift: string; pet?: WishOf<'adopt'>; /** What a yes starts, if it is not a moment for two. */ then?: () => void; timer: { clear: () => void } } | null = null;
   private pairTimers: { clear: () => void }[] = [];
   private scores: number[] = [];
   private passedAt = Date.now();
@@ -93,18 +97,21 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
     this.state.pet = new PetState();
     this.state.game = new Game();
     this.clock.setInterval(() => { this.lookUp(); }, 5000);
-    this.clock.setInterval(() => void this.minute(), 30_000);
+    this.clock.setInterval(() => { this.minute().catch((e: Error) => { console.error('a minute went wrong:', e.message); }); }, 30_000);
 
     this.onMessage('move', (client, raw) => { this.move(client, raw); });
+    this.onMessage('roam', (client, raw) => { this.roam(client, raw); });
+    this.onMessage('photo', (client, raw) => { this.photo(client, raw); });
     this.onMessage('clock', (client, at: unknown) => { client.send('clock', { at, server: Date.now() }); });
     this.onMessage('stop', (client) => { this.stop(client.auth!.memberId); });
     this.onMessage('signal', (client, raw) => { this.signal(client, raw); });
     this.onMessageBytes('speech', (client, sound: Uint8Array) => { this.speech(client, sound); });
-    this.onMessage('chat', (client, raw) => void this.say(client, raw));
+    this.onMessage('chat', (client, raw) => { this.say(client, raw).catch((e: Error) => { console.error('a line of chat was not kept:', e.message); client.send('sorry', 'try_again'); }); });
     this.onMessage('chat_delete', (client, line: unknown) => void this.unsay(client, line));
-    this.onMessage('hello', (client) => { client.send('chat_history', this.chat); client.send('pet', this.pet); void this.tell(client); void this.door(); });
+    this.onMessage('hello', (client) => { client.send('chat_history', this.chat); client.send('pet', this.pet); void this.tell(client); this.door().catch((e: Error) => { console.error('the door could not be looked at:', e.message); }); });
     for (const [name, handler] of Object.entries(this.wishes())) this.onMessage(name, (client, raw) => void this.wish(name as WishName, handler as Handler<WishName>, client, raw));
 
+    await this.outside.load();
     this.chat = await HomeRoom.accounts.history(this.homeId);
     const { tz, rain } = await HomeRoom.accounts.sky(this.homeId);
     this.state.tz = tz; this.state.rainy = rain; this.lookUp();
@@ -128,6 +135,8 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
     const recent = (this.lastWish.get(id) ?? []).filter((x) => x > now - 5000);
     if (!msg.success || !p || recent.length > 40) return;
     this.lastWish.set(id, [...recent, now]);
+    if (p.zone ? !OUTSIDE.has(name) && !ANYWHERE.has(name) : OUTSIDE.has(name)) return; // the stove cannot be reached from the street
+    if (p.zone && this.outside.wishes[name]) handler = this.outside.wishes[name] as unknown as Handler<WishName>;
     try { await handler(id, p, msg.data as never, client); }
     catch (e) {
       if (e instanceof Refused) client.send('sorry', e.message);
@@ -136,6 +145,7 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
   }
   private wishes(): { [K in WishName]: Handler<K> } {
     return {
+      ...(this.outside.wishes as { [K in WishName]: Handler<K> }),
       use: (me, p, m) => this.use(me, p, m.object, m.verb),
       weather: async (_me, _p, m) => { await HomeRoom.accounts.setRain(this.homeId, m.rain); this.state.rainy = m.rain; this.lookUp(); },
       power: (_me, p, m) => { const o = objectById(m.object); if (o?.power && roomAt(p.x, p.z) === o.room && (setOf(o.id) || reach(o, p.x, p.z) <= REACH + 0.4)) return this.flip(o.id, m.on); }, // the remote reaches through the room
@@ -159,10 +169,7 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
         if (this.pet) throw new Refused('one_pet');
         if (!this.state.players.get(you)?.online) throw new Refused('partner_away');
         if (this.state.pair.id || this.question || !Object.hasOwn(COATS[m.kind], m.coat)) throw new Refused('busy');
-        const id = randomUUID(), until = Date.now() + ASK_SECONDS * 1000;
-        this.question = { id, action: 'adopt', from: me, to: you, object: '', gift: '', pet: m, timer: this.clock.setTimeout(() => { this.closeQuestion('no_answer'); }, ASK_SECONDS * 1000) };
-        this.clientOf(you)?.send('asked', { id, action: 'adopt', text: `${p.name} would like to bring home a ${m.kind} with you: ${m.coat}, called ${m.name}`, until } satisfies Asked);
-        this.clientOf(me)?.send('ask_sent', { id, action: 'adopt', until });
+        this.putQuestion(me, you, 'adopt', `${p.name} would like to bring home a ${m.kind} with you: ${m.coat}, called ${m.name}`, { pet: m });
       },
       stand: (me, p, m) => { if (!this.inPair(me) && p.seat && p.busy !== 'play') this.leaveSeat(me, p, m); },
       ask: (me, p, m) => { this.ask(me, p, m.action, m.object ?? ''); },
@@ -176,7 +183,7 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
       open: async (me, p, m, client) => {
         const x = this.state.things.get(m.thing), o = objectById(x?.place ?? '');
         if (!x || !o || x.kind !== 'gift' || reach(o, p.x, p.z) > REACH) return;
-        const got = await HomeRoom.life.open(this.homeId, me, m.thing, this.others(me).length > 0);
+        const got = await HomeRoom.life.open(this.homeId, me, m.thing, this.beside(me));
         this.state.things.delete(m.thing);
         client.send('unwrapped', got);
         this.toPartner(me, 'gift_opened', { item: got.item });
@@ -211,7 +218,7 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
         const others = [...this.state.things.values()].flatMap((o) => { const i = itemById(o.what); return o.kind === 'item' && o.place === 'floor' && i ? [{ item: i, spot: { x: o.x, y: o.y, z: o.z, yaw: o.yaw } }] : []; });
         if (Math.hypot(spot.x - p.x, spot.z - p.z) > 5 || roomAt(spot.x, spot.z) !== roomAt(p.x, p.z) || misplaced(item, spot, others)) throw new Refused('not_there');
         const f = spotPrint(item, spot);
-        if (item.stands === 'floor' && item.shape !== 'rug' && [...this.state.players.values()].some((q) => q.online && q.x > f.x0 - 0.25 && q.x < f.x1 + 0.25 && q.z > f.z0 - 0.25 && q.z < f.z1 + 0.25)) throw new Refused('not_there');
+        if (item.stands === 'floor' && item.shape !== 'rug' && [...this.state.players.values()].some((q) => q.online && !q.zone && q.x > f.x0 - 0.25 && q.x < f.x1 + 0.25 && q.z > f.z0 - 0.25 && q.z < f.z1 + 0.25)) throw new Refused('not_there');
         Object.assign(x, spot, { place: 'floor' }); p.carry = '';
         await HomeRoom.life.setDown(this.homeId, id, spot);
       },
@@ -339,7 +346,7 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
         const dirty = [...this.state.things.entries()].filter(([, x]) => x.dirty).map(([id]) => id);
         if (!dirty.length) throw new Refused('nothing_to_wash');
         this.alone(p, 'sink', 'wash', 6, async () => {
-          await HomeRoom.life.washed(this.homeId, me, dirty, this.others(me).length > 0);
+          await HomeRoom.life.washed(this.homeId, me, dirty, this.beside(me));
           for (const id of dirty) this.state.things.delete(id);
         });
         break;
@@ -370,7 +377,7 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
           for (const id of dirty) this.state.things.delete(id);
           this.state.on.set(o.id, true); // it hums for a minute, then it is done
           this.clock.setTimeout(() => { this.state.on.set(o.id, false); }, 60_000);
-          await HomeRoom.life.washed(this.homeId, me, dirty, this.others(me).length > 0);
+          await HomeRoom.life.washed(this.homeId, me, dirty, this.beside(me));
         });
         break;
       }
@@ -415,6 +422,7 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
   }
   /** Puts someone somewhere. Steps they sent before hearing of it are still on the way, and do not count: each placing has a number, which comes back with every step taken after it. */
   private putAt(id: string, p: Player, to: { x: number; z: number }) {
+    if (p.zone) { p.cx = to.x; p.cz = to.z; this.place(id, { x: to.x, z: to.z, y: p.cy, n: (this.placed.get(id)?.n ?? 0) + 1 }); return; }
     p.x = to.x; p.z = to.z;
     this.place(id, { x: to.x, z: to.z, n: (this.placed.get(id)?.n ?? 0) + 1 });
   }
@@ -431,6 +439,8 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
     const free = freeNear(near);
     this.putAt(me, p, free);
   }
+  /** Where they are on the map they are on. */
+  private stands = (p: Player) => (p.zone ? { x: p.cx, z: p.cz } : { x: p.x, z: p.z });
   private chairs(p: Player): string[] {
     return [1, 2, 3, 4, 5, 6].map((i) => `dining_chair_${i}/seat`).filter((s) => !this.taken(s) || p.seat === s)
       .sort((s, u) => { const d = (k: string) => { const q = spotOf(k)!.at; return Math.hypot(q[0] - p.x, q[2] - p.z); }; return d(s) - d(u); });
@@ -440,6 +450,8 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
 
   private inPair = (id: string): boolean => !!this.state.pair.id && (this.state.pair.a === id || this.state.pair.b === id);
   private others = (me: string): Player[] => [...this.state.players.entries()].filter(([id, q]) => id !== me && q.online).map(([, q]) => q);
+  /** The other is here, and not out while this one is at home. */
+  private beside = (me: string): boolean => { const p = this.state.players.get(me); return this.others(me).some((q) => q.zone === p?.zone); };
   private partnerOf = (me: string): string => [...this.state.players.keys()].find((id) => id !== me) ?? this.partnerId.get(me) ?? '';
   private partnerId = new Map<string, string>();
 
@@ -449,6 +461,14 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
     if (!q?.online) throw new Refused('partner_away');
     if (this.state.pair.id || this.question || this.state.cook.recipe) throw new Refused('busy');
     if (p.busy || q.busy) throw new Refused('partner_busy');
+    if (p.zone !== q.zone) throw new Refused(q.zone ? 'partner_out' : 'partner_home');
+    if (p.zone) { // out in the city there is no furniture, only the two of them
+      if (a.where !== 'stand' || action === 'give') return;
+      if (p.having || q.having || p.ride || q.ride) throw new Refused('partner_busy');
+      if (Math.hypot(p.cx - q.cx, p.cz - q.cz) > ASK_RANGE || Math.abs(p.cy - q.cy) > 1) throw new Refused('too_far');
+      this.whenLow(me, a, () => { this.putQuestion(me, you, action, a.ask.replace('{name}', p.name)); });
+      return;
+    }
     const room = roomAt(p.x, p.z);
     if (a.where === 'stand' ? Math.hypot(p.x - q.x, p.z - q.z) > ASK_RANGE || roomAt(q.x, q.z) !== room : roomAt(q.x, q.z) !== room) throw new Refused('too_far');
     const wanted = { stand: null, sofa: 'sofa', bed: 'bed', table: 'table', stove: null, game: null, tea: 'tea_counter', spots: null }[a.where];
@@ -462,14 +482,19 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
     const gift = action === 'give' ? p.carry : '';
     if (action === 'give' && this.state.things.get(gift)?.to !== you) return;
     if (action !== 'give' && a.where !== 'table' && (p.carry || q.carry)) throw new Refused('hands_full');
-    const go = () => {
-      const id = randomUUID(), until = Date.now() + ASK_SECONDS * 1000;
-      this.question = { id, action, from: me, to: you, object, gift, timer: this.clock.setTimeout(() => { this.closeQuestion('no_answer'); }, ASK_SECONDS * 1000) };
-      this.clientOf(you)?.send('asked', { id, action, text: a.ask.replace('{name}', p.name), until } satisfies Asked);
-      this.clientOf(me)?.send('ask_sent', { id, action, until });
-    };
+    this.whenLow(me, a, () => { this.putQuestion(me, you, action, a.ask.replace('{name}', p.name), { object, gift }); });
+  }
+  /** Some things are only offered to somebody who feels low. */
+  private whenLow(me: string, a: { needsLowMood?: boolean }, go: () => void) {
     if (!a.needsLowMood) { go(); return; }
-    void HomeRoom.life.view(this.homeId, me).then((v) => { if (this.question || this.state.pair.id) return; if ((v.partner?.mood ?? 100) < LOW_MOOD) go(); else this.clientOf(me)?.send('sorry', 'mood_is_fine'); });
+    void HomeRoom.life.view(this.homeId, me).then((v) => { if (this.question || this.state.pair.id) return; if ((v.partner?.mood ?? 100) < LOW_MOOD) go(); else this.clientOf(me)?.send('sorry', 'mood_is_fine'); }).catch((e: Error) => { this.clientOf(me)?.send('sorry', e instanceof Refused ? e.message : 'try_again'); });
+  }
+  private putQuestion(from: string, to: string, action: string, text: string, more: { object?: string; gift?: string; pet?: WishOf<'adopt'>; then?: () => void } = {}) {
+    if (this.state.pair.id || this.question) throw new Refused('busy');
+    const id = randomUUID(), until = Date.now() + ASK_SECONDS * 1000;
+    this.question = { id, action, from, to, object: '', gift: '', ...more, timer: this.clock.setTimeout(() => { this.closeQuestion('no_answer'); }, ASK_SECONDS * 1000) };
+    this.clientOf(to)?.send('asked', { id, action, text, until } satisfies Asked);
+    this.clientOf(from)?.send('ask_sent', { id, action, until });
   }
   private closeQuestion(why: 'no_answer' | 'not_now' | 'yes' | 'left') {
     const k = this.question;
@@ -483,18 +508,24 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
     if (!k || k.id !== id || k.to !== me) return;
     this.closeQuestion(yes ? 'yes' : 'not_now'); // a "not now" changes nothing else, by design
     if (!yes) return;
+    if (k.then) { k.then(); return; }
     if (k.action === 'adopt') { void this.adopted(k.pet!); return; }
     if (isGame(k.action)) { this.startGame(k.action, k.from, me); return; }
     if (k.action === 'cook') { this.startCook(k.from, me); return; }
+    if (!isPair(k.action)) return;
     const [a, b] = PAIRS[k.action].askerIsB ? [me, k.from] : [k.from, me];
+    if (this.state.players.get(a)?.zone !== this.state.players.get(b)?.zone) return; // one of them has gone out meanwhile
     this.begin(k.action, a, b, k.object, k.gift);
   }
 
   // ---- Moments for two --------------------------------------------------------------------------------------------
 
+  /** Where the moment takes place: a city, or the house. Whoever has left that place meanwhile stays where they are. */
+  private pairZone = '';
   private begin(action: PairId, a: string, b: string, object: string, gift: string) {
     const p = this.state.players.get(a)!, q = this.state.players.get(b)!, def = PAIRS[action], o = objectById(object), now = Date.now(), s = this.state.pair;
-    let anchor = { x: (p.x + q.x) / 2, z: (p.z + q.z) / 2, yaw: Math.atan2(q.x - p.x, q.z - p.z) };
+    const [f, g] = [this.stands(p), this.stands(q)];
+    let anchor = { x: (f.x + g.x) / 2, z: (f.z + g.z) / 2, yaw: Math.atan2(g.x - f.x, g.z - f.z) };
     if (def.where === 'table') {
       const first = this.chairs(p)[0], n = Number(first?.match(/\d/)?.[0]), across = `dining_chair_${n > 3 ? n - 3 : n + 3}/seat`;
       if (!first) return;
@@ -508,13 +539,15 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
       if (doing(action)?.pet) this.brain?.visit(o!.id);
     }
     else {
-      p.seat = q.seat = '';
-      if (o) anchor = { x: o.at[0], z: o.at[2], yaw: o.yaw }; else Object.assign(anchor, freeNear(anchor));
+      p.seat = q.seat = ''; p.spot = q.spot = '';
+      if (p.zone) q.cy = p.cy = Math.min(p.cy, q.cy);
+      else if (o) anchor = { x: o.at[0], z: o.at[2], yaw: o.yaw }; else Object.assign(anchor, freeNear(anchor));
     }
     const pose = POSES[action];
-    const walk = pose && !def.where.startsWith('t') && def.where !== 'spots' ? Math.max(...([[p, pose.a], [q, pose.b]] as const).map(([who, r]) => { const at = roleSpot(anchor, r); return Math.hypot(at.x - who.x, at.z - who.z); })) : 0;
+    const walk = pose && !def.where.startsWith('t') && def.where !== 'spots' ? Math.max(...([[p, pose.a], [q, pose.b]] as const).map(([who, r]) => { const at = roleSpot(anchor, r); return Math.hypot(at.x - this.stands(who).x, at.z - this.stands(who).z); })) : 0;
     const startAt = now + 350 + Math.min(4, walk / (HURRY_SPEED * 0.7)) * 1000;
     Object.assign(s, { id: randomUUID(), action, a, b, object: def.where === 'stand' ? '' : object, ...anchor, askedAt: now, startAt, stopAt: 0 } satisfies PairView);
+    this.pairZone = p.zone;
     const id = s.id;
     const at = (ms: number, f: () => void) => this.pairTimers.push(this.clock.setTimeout(() => { if (s.id === id && !s.stopAt) f(); }, startAt - now + ms));
     at(def.minSec * 1000, () => void this.count(action, id, a, b, object, gift));
@@ -545,6 +578,7 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
     if (this.state.game.kind && [this.state.game.a, this.state.game.b].includes(me)) this.endGame();
     else if (this.state.cook.recipe && (this.state.cook.chop === me || this.state.cook.stir === me)) this.endCook();
     else if (p?.seat && !this.inPair(me)) this.leaveSeat(me, p);
+    else if (p?.zone && !this.inPair(me)) this.outside.stop(me, p);
     if (!this.inPair(me) || s.stopAt) return;
     s.stopAt = Date.now();
     for (const x of this.pairTimers.splice(0)) x.clear();
@@ -555,10 +589,12 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
       s.id = ''; s.action = ''; s.object = '';
       for (const [who, r] of [[a, pose?.a], [b, pose?.b]] as const) {
         const q = this.state.players.get(who);
-        if (!q) continue;
+        if (!q || q.zone !== this.pairZone) continue;
         if (q.seat) { if (action !== 'eat' && !(over && action === 'watch')) this.leaveSeat(who, q); continue; } // people stay at the table after a meal, and on the sofa after a film
         if (action === 'hold_hands' || !r) continue;
-        const at = roleSpot(anchor, r), free = freeNear(onObject ? { x: at.x + Math.sin(anchor.yaw) * 1.1, z: at.z + Math.cos(anchor.yaw) * 1.1 } : at);
+        const at = roleSpot(anchor, r);
+        if (q.zone) { q.cyaw = at.yaw; this.putAt(who, q, at); continue; }
+        const free = freeNear(onObject ? { x: at.x + Math.sin(anchor.yaw) * 1.1, z: at.z + Math.cos(anchor.yaw) * 1.1 } : at);
         q.yaw = at.yaw;
         this.putAt(who, q, free);
       }
@@ -631,7 +667,7 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
     this.pet = p;
     Object.assign(this.state.pet, { kind: p.kind, coat: p.coat, name: p.name });
     this.brain = new Brain(p.kind, {
-      people: () => [...this.state.players.entries()].filter(([, q]) => q.online).map(([id, q]) => ({ id, x: q.x, z: q.z, yaw: q.look, seat: q.seat, busy: q.busy, low: this.low.has(id) })),
+      people: () => [...this.state.players.entries()].filter(([, q]) => q.online && !q.zone).map(([id, q]) => ({ id, x: q.x, z: q.z, yaw: q.look, seat: q.seat, busy: q.busy, low: this.low.has(id) })),
       needs: () => this.pet!.needs,
       feed: () => { void this.tend({ food: 12 }).catch(() => {}); }, played: () => { void this.tend({ play: 15, trust: 0.5 }).catch(() => {}); },
     }, at);
@@ -739,7 +775,7 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
 
   private move(client: HomeClient, raw: unknown) {
     const msg = MoveMsg.safeParse(raw), id = client.auth!.memberId, p = this.state.players.get(id);
-    if (!msg.success || !p) return;
+    if (!msg.success || !p || p.zone) return;
     const m = msg.data, now = Date.now();
     p.look = m.look; p.pitch = m.pitch; p.t = m.t;
     const held = p.seat || (this.inPair(id) && this.state.pair.action !== 'hold_hands');
@@ -753,6 +789,35 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
     this.lastMove.set(client.sessionId, now);
     p.x = m.x; p.y = heightAllowed(m, m.y); p.z = m.z; p.yaw = m.yaw; p.speed = m.speed; p.motion = m.motion;
   }
+  /** The same for the streets. */
+  private roam(client: HomeClient, raw: unknown) {
+    const msg = RoamMsg.safeParse(raw), id = client.auth!.memberId, p = this.state.players.get(id);
+    if (!msg.success || !p?.zone) return;
+    const m = msg.data, now = Date.now(), placed = this.placed.get(id);
+    p.look = m.look; p.pitch = m.pitch; p.t = m.t;
+    if (this.outside.held(p) || (this.inPair(id) && this.state.pair.action !== 'hold_hands')) { this.outside.touch(id, now); return; }
+    if (placed && m.n !== placed.n) { if (now - placed.at > 1500) this.place(id, { x: p.cx, z: p.cz, y: p.cy, yaw: p.cyaw, n: placed.n }); return; }
+    if (!this.outside.roam(id, p, m, now)) this.putAt(id, p, { x: p.cx, z: p.cz });
+  }
+  /** A photograph for the other, in pieces. It is handed on, and nothing of it stays here. */
+  private photo(client: HomeClient, raw: unknown) {
+    const msg = PhotoMsg.safeParse(raw), id = client.auth!.memberId, now = Date.now(), sent = this.photos.get(id), a = sent && sent.until > now ? sent : { until: now + 60_000, parts: 0 };
+    this.photos.set(id, a);
+    if (!msg.success || msg.data.part >= msg.data.of) return;
+    if (++a.parts > 160) { if (a.parts === 161) client.send('sorry', 'enough_photos'); return; }
+    this.toPartner(id, 'photo', msg.data);
+  }
+  private photos = new Map<string, { until: number; parts: number }>();
+  /** The streets, shops and rides beyond the garden gate. */
+  private outside = new Outside({
+    id: () => this.homeId, state: () => this.state, life: () => HomeRoom.life, accounts: () => HomeRoom.accounts,
+    later: (ms, f) => this.clock.setTimeout(f, ms), send: (id, type, data) => { this.clientOf(id)?.send(type, data); }, partnerOf: (id) => this.partnerOf(id), tellAll: () => this.tellAll(),
+    moved: (id, p) => { this.outside.touch(id, Date.now()); this.place(id, p.zone ? { x: p.cx, y: p.cy, z: p.cz, yaw: p.cyaw, n: (this.placed.get(id)?.n ?? 0) + 1 } : { x: p.x, z: p.z, yaw: p.yaw, n: (this.placed.get(id)?.n ?? 0) + 1 }); },
+    busy: (id) => this.inPair(id) || [this.question?.from, this.question?.to].includes(id), ask: (from, to, action, text, then) => { this.putQuestion(from, to, action, text, { then }); },
+    keepNote: async (from, text) => { const place = 'fridge', id = await HomeRoom.life.note(this.homeId, from, text, place, false); this.putThing(id, { kind: 'note', what: '', place, by: from, to: this.partnerOf(from), dirty: false }); },
+    letGo: (id) => { if (this.inPair(id)) this.stop(id, true); },
+    park: (id, item, by) => { this.putThing(id, { kind: 'item', what: item, place: 'floor', by, to: '', dirty: false, spot: DRIVE }); },
+  });
   // Voice chat. Nothing of it is kept, looked at or written down: it goes from one of the two to the other, and only while both have joined.
   private talking = (): boolean => this.state.players.size === 2 && [...this.state.players.values()].every((p) => p.voice);
   private spoken = new Map<string, { until: number; bytes: number; signals: number }>();
@@ -787,7 +852,7 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
 
   private clientOf = (id: string): HomeClient | undefined => this.clients.find((c) => c.auth?.memberId === id);
   private toPartner(me: string, type: string, data: unknown) { for (const c of this.clients) if (c.auth?.memberId !== me) c.send(type, data); }
-  private async tell(client: HomeClient) { client.send('life', await HomeRoom.life.view(this.homeId, client.auth!.memberId)); }
+  private async tell(client: HomeClient) { try { client.send('life', await HomeRoom.life.view(this.homeId, client.auth!.memberId)); } catch (e) { console.error('the state of things could not be read:', (e as Error).message); } }
   private async tellAll() { await Promise.all(this.clients.map((c) => this.tell(c))); }
   /** Who is knocking, and the code while there is still a free room. */
   async door() {
@@ -815,7 +880,7 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
     const here = [...this.state.players.entries()].filter(([, p]) => p.online);
     if (!here.length) return;
     try {
-      const resting = here.filter(([id, p]) => spotOf(p.seat)?.anchor.pose === 'lie' || (this.inPair(id) && PAIRS[this.state.pair.action as PairId].where === 'bed')).map(([id]) => id);
+      const resting = here.filter(([id, p]) => spotOf(p.seat)?.anchor.pose === 'lie' || p.spot === 'rest:lie' || (this.inPair(id) && PAIRS[this.state.pair.action as PairId].where === 'bed')).map(([id]) => id);
       await HomeRoom.life.pass(this.homeId, here.map(([id]) => id), hours, resting);
       await Promise.all(here.map(([id, p]) => this.savePlace(id, p)));
       this.low = new Set((await Promise.all(here.map(async ([id]) => ((await HomeRoom.life.view(this.homeId, id)).needs.mood < LOW_MOOD ? id : '')))).filter(Boolean));
@@ -823,7 +888,8 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
       await this.tellAll();
     } catch (e) { console.error('the regular save failed:', (e as Error).message); }
   }
-  private savePlace(id: string, p: Player) {
+  private async savePlace(id: string, p: Player) {
+    await HomeRoom.accounts.saveCityPlace(id, this.outside.placeOf(p));
     const s = spotOf(p.seat), at = s ? freeNear({ x: s.at[0] + Math.sin(s.yaw) * 0.6, z: s.at[2] + Math.cos(s.yaw) * 0.6 }) : { x: p.x, z: p.z };
     return HomeRoom.accounts.savePlace(id, { ...at, yaw: p.yaw, look: p.look } satisfies Place);
   }
@@ -846,6 +912,7 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
       const other = this.others(id)[0];
       if (other && Math.hypot(other.x - p.x, other.z - p.z) < 0.5) Object.assign(p, freeNear({ x: p.x + 0.7, z: p.z }));
       if (!roomAt(p.x, p.z)) Object.assign(p, standingPlace('entry'));
+      this.outside.restore(p, await HomeRoom.accounts.cityPlace<CityPlace>(id));
       // What was in their hands is still there. Anything else left in the air goes on the counter.
       for (const [thing, x] of this.state.things.entries()) if (!x.place && x.by === id) { if (p.carry) await this.lay(thing, 'counter_mid'); else p.carry = thing; }
       this.state.players.set(id, p);
@@ -865,6 +932,7 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
     const seat = ['main_bed/right', 'main_bed/left', 'guest_bed/left'].find((s) => !this.taken(s)), s = seat && spotOf(seat);
     if (!s) return;
     const p = this.state.players.get(id) ?? new Player();
+    this.outside.gone(p);
     Object.assign(p, { name, tz, voice: false, online: false, asleep: true, seat, busy: '', carry: '', x: s.at[0], z: s.at[2], y: 0, yaw: s.yaw, look: s.yaw, pitch: 0, speed: 0, motion: 'idle' });
     if (!this.state.players.has(id)) this.state.players.set(id, p);
     await this.dress(id);
@@ -891,6 +959,7 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
       Object.assign(p, { ...at, asleep: false, seat: '' });
       for (const [thing, x] of this.state.things.entries()) if (!p.carry && !x.place && x.by === id) p.carry = thing;
       if (at) this.putAt(id, p, at);
+      if (this.outside.restore(p, await HomeRoom.accounts.cityPlace<CityPlace>(id))) this.place(id, { x: p.cx, y: p.cy, z: p.cz, yaw: p.cyaw, n: (this.placed.get(id)?.n ?? 0) + 1 });
     }
     if (p) p.online = true;
     this.lastMove.set(client.sessionId, Date.now());

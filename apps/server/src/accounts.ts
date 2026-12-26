@@ -143,5 +143,8 @@ export class Accounts {
   /** The other person of the home, or null while there is none. */
   async other(home: string, id: string): Promise<{ id: string; name: string } | null> { return (await this.db.sql<{ id: string; name: string }>('select p.id, p.name from home_members m join profiles p on p.id = m.member_id where m.home_id = $1 and p.id <> $2', [home, id]))[0] ?? null; }
   async lastPlace<T>(id: string): Promise<T | null> { return (await this.db.sql<{ place: T | null }>('select place from home_members where member_id = $1', [id]))[0]?.place ?? null; }
+  /** Where in a city somebody was, if they were out. */
+  async cityPlace<T>(id: string): Promise<T | null> { return (await this.db.sql<{ place: T | null }>('select city_place as place from home_members where member_id = $1', [id]))[0]?.place ?? null; }
+  async saveCityPlace(id: string, place: unknown) { await this.db.sql('update home_members set city_place = $2 where member_id = $1', [id, place ? JSON.stringify(place) : null]); }
   async savePlace(id: string, place: unknown) { await this.db.sql('update home_members set place = $2 where member_id = $1', [id, JSON.stringify(place)]); }
 }

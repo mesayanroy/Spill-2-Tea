@@ -84,7 +84,7 @@ export function Sounds() {
       const c = audio();
       if (!c || !sounding()) return;
       keepTime(c);
-      const quiet = get().volume <= 0;
+      const quiet = get().volume <= 0 || !!live.zone; // out in the city the house is not heard
       for (const id of SET_IDS) {
         const b = bands[id], room = objectById(id)!.room, wall = between(room), on = isOn(id) && !quiet;
         // Two rooms further on nothing is heard, so nothing is worked out either.

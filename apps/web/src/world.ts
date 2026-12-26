@@ -1,4 +1,5 @@
 import { OBJECTS, type CookView, type GameView, type PairView, type Placed, type Pose, type RoomId, type ThingView } from '@s2t/shared';
+import type { Trip } from '@s2t/shared/city';
 import type { Body } from './avatar/Body';
 
 /** Live values read and written every frame. Kept out of React on purpose. */
@@ -15,6 +16,11 @@ export const live = {
   doors: new Map<string, number>(),
   /** Voice level of each side, 0 to 1. */
   talk: { me: 0, partner: 0 },
+  /**
+   * Out in the city: which one, or '' at home. Then `me` and `partner` above are places in that city, and `partner` is null while the other is somewhere else.
+   * `spot` is a seat outside, `having` what is being had there, `ride` a seat in something that drives or flies.
+   */
+  zone: '', partnerZone: '', spot: { me: '', partner: '' }, having: { me: '', partner: '' }, ride: { me: '', partner: '' }, trip: null as Trip | null, cleared: false,
   /** Set when the server puts me somewhere, and the number of the last time I followed. */
   correct: null as Placed | null, placed: 0,
   /** "object/anchor" for each, and what they are doing or carrying. */

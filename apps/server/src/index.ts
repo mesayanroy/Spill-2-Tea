@@ -23,5 +23,7 @@ const server = createApp({
   trustProxy: env.TRUST_PROXY === '1',
   codeGuesses: env.TEST_LIMITS === '1' ? 1000 : undefined,
 });
+// One home's trouble must never end the evening of all the others. What gets this far is a fault to be mended, so it is written down.
+process.on('unhandledRejection', (e) => { console.error('nobody was waiting for this:', e instanceof Error ? e.stack : 'unknown'); });
 await server.listen(port);
 console.log(`house server on :${port}, database ${db.local ? 'built in' : 'remote'}, ${guests ? 'guests' : supabase ? 'accounts' : 'local sign-in'}, voice ${livekit ? 'on' : 'off (no LiveKit keys)'}`);

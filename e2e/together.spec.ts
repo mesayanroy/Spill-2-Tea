@@ -64,8 +64,10 @@ test('from one room to another on the map, by keys alone, and out of the front d
 test('jumping, running and footsteps, and the other sees and hears them', async ({ browser }) => {
   const { a, b } = await couple(browser, seen);
   await Promise.all([walkTo(a, 32.6, 19.4), walkTo(b, 36.4, 18.4)]);
-  await expect.poll(() => ask(a, (s) => s.sound.steps.me)).toBeGreaterThan(6);
-  await expect.poll(() => ask(b, (s) => s.sound.steps.partner)).toBeGreaterThan(6);
+  // Every step is heard, on both sides: a walk of 8 m there and 8 m back. The first walk after coming in does not count, the sound may still be waking up.
+  const heard = () => Promise.all([ask(a, (s) => s.sound.steps.me!), ask(b, (s) => s.sound.steps.partner!)]), before = await heard();
+  await walkTo(a, 40.6, 19.4); await walkTo(a, 32.6, 19.4); await a.waitForTimeout(400); const after = await heard(); console.log(`steps over 16 m: ${after[0] - before[0]} heard by the one who walks, ${after[1] - before[1]} by the other`);
+  for (const k of [0, 1] as const) expect(after[k] - before[k]).toBeGreaterThan(12);
   await face(a, 43, 19.4); await face(b, 32.6, 19.4, 1);
   const watch = (p: Page, who: 'me' | 'partner', ms: number) => p.evaluate(([who, ms]) => new Promise<{ air: number; speed: number; back: boolean }>((done) => {
     const { live } = (window as unknown as { s2t: S2T }).s2t, out = { air: 0, speed: 0, back: false }, end = performance.now() + ms;

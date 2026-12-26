@@ -74,6 +74,33 @@
     "url": "https://polyhaven.com/a/black_walnut_veneer_01"
   },
   {
+    "id": "asphalt_02",
+    "name": "Asphalt 02",
+    "authors": [
+      "Rob Tuytel"
+    ],
+    "licence": "CC0 1.0",
+    "url": "https://polyhaven.com/a/asphalt_02"
+  },
+  {
+    "id": "concrete_pavers_02",
+    "name": "Concrete Pavers 02",
+    "authors": [
+      "Amal Kumar"
+    ],
+    "licence": "CC0 1.0",
+    "url": "https://polyhaven.com/a/concrete_pavers_02"
+  },
+  {
+    "id": "grass_path_2",
+    "name": "Grass Path 2",
+    "authors": [
+      "Rob Tuytel"
+    ],
+    "licence": "CC0 1.0",
+    "url": "https://polyhaven.com/a/grass_path_2"
+  },
+  {
     "id": "qwantani_dawn_puresky",
     "name": "Qwantani Dawn (Pure Sky)",
     "authors": [

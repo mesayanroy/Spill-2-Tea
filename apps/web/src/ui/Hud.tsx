@@ -1,4 +1,5 @@
 import { LEVELS, ROOM_INFO, clockText, doing, stairShade, type RoomId } from '@s2t/shared';
+import { cityName, isCity } from '@s2t/shared/city';
 import { useEffect, useReducer, useRef, useState, type FormEvent } from 'react';
 import { askLabel, say, unsay, wish } from '../net/session';
 import { look, withPartner } from '../player/focus';
@@ -12,12 +13,12 @@ import { GameHud } from '../play/GameHud';
 import { Panels } from './Panels';
 import { Touch } from './Touch';
 import { leaveVoice, voiceKey } from '../net/voice';
-import { setGoal, placeName } from '../player/guide';
+import { Meeting } from '../city/Meeting';
 import { Way } from './Plan';
 import { get, set, tell, useStore } from '../store';
 
 /** The voice chat in one line: joining, waiting for the other, and then the microphone. */
-function VoiceLine() {
+export function VoiceLine() {
   const { voice, line, theirVoice, partner } = useStore(), who = partner?.name ?? 'your partner', inside = voice !== 'off' && voice !== 'asking';
   const text = voice === 'asking' ? 'Asking for the microphone' : !inside ? (theirVoice ? `${who} is in the voice chat. Join` : 'Join voice chat') : line === 'none' ? `Voice chat, waiting for ${who}` : line === 'connecting' ? 'Voice chat is connecting' : line === 'failed' ? 'Voice chat could not connect'
     : { on: 'Mic on', muted: 'Mic muted', denied: 'No microphone. You can still listen' }[voice];
@@ -59,7 +60,7 @@ export function Hud() {
       <div key={room ?? 'garden'} className="roomname">{room ? ROOM_INFO[room].name : 'Garden'}<small>{s.touch ? 'Tap Map to go somewhere' : <><kbd>M</kbd> map, to go somewhere</>}</small></div>
       <div className="status">
         {s.reconnecting && <p className="warn">Reconnecting…</p>}
-        <p data-testid="partner">{s.partner ? `${s.partner.name} is ${s.partner.online ? 'home' : s.partner.asleep ? 'asleep' : 'reconnecting'}` : 'Your partner is not home yet'}</p>
+        <p data-testid="partner">{s.partner ? `${s.partner.name} is ${s.partner.online ? (s.partnerZone ? `out in ${isCity(s.partnerZone) ? cityName(s.partnerZone) : 'the city'}` : 'home') : s.partner.asleep ? 'asleep' : 'reconnecting'}` : 'Your partner is not home yet'}</p>
         <VoiceLine />
         <Times />
       </div>
@@ -79,7 +80,7 @@ export function Hud() {
       {!s.touch && !s.locked && !s.chatOpen && !s.panel && s.ready && <p className="hint">Click to look around</p>}
       {s.help && !s.panel && !s.touch && (
         <dl className="help" aria-label="Commands">
-          <dt>M</dt><dd>map: from where to where</dd><dt>L</dt><dd>leave the house</dd>
+          <dt>M</dt><dd>map: from where to where</dd><dt>L</dt><dd>leave the house</dd><dt>Front door</dt><dd>E: out into the city, or up to the roof</dd>
           <dt>W A S D</dt><dd>walk</dd><dt>Mouse</dt><dd>look</dd><dt>Shift</dt><dd>hurry</dd>
           <dt>Space</dt><dd>jump, with W run</dd>
           <dt>E</dt><dd>use, hold for more</dd><dt>Q</dt><dd>your partner</dd><dt>X</dt><dd>stop, always</dd>
@@ -92,7 +93,7 @@ export function Hud() {
 }
 
 /** Eyes closing: softly for a kiss, and for a night's sleep, which opens again on the morning. */
-function Curtain() {
+export function Curtain() {
   const ref = useRef<HTMLDivElement>(null), { moment } = useStore(), night = moment === 'sleep' || moment === 'sleep_back', kiss = moment?.startsWith('kiss');
   useEffect(() => {
     const el = ref.current;
@@ -147,7 +148,7 @@ function Mist() {
 }
 
 /** What E and Q would do right now. */
-function Looking() {
+export function Looking() {
   const [text, setText] = useState<{ name: string; main: string; more: boolean; q: string } | null>(null);
   const { moment, seated, busy, panel, commanding } = useStore();
   useEffect(() => {
@@ -169,7 +170,7 @@ function Looking() {
   );
 }
 
-function Life() {
+export function Life() {
   const life = useStore((s) => s.life), gains = useStore((s) => s.gains);
   useEffect(() => { if (!gains) return; const t = setTimeout(() => { set({ gains: null }); }, 6000); return () => { clearTimeout(t); }; }, [gains]);
   if (!life) return null;
@@ -185,7 +186,7 @@ function Life() {
   );
 }
 
-function Asking() {
+export function Asking() {
   const { asked, waiting, touch } = useStore();
   if (asked) return (
     <div className="asked" role="alertdialog" aria-label="A request" data-testid="asked">
@@ -196,27 +197,13 @@ function Asking() {
   return waiting ? <div className="asked"><p>{askLabel(waiting.action)}? Waiting for their answer.{!touch && <> <kbd>X</kbd> never mind</>}</p></div> : null;
 }
 
-/** The partner put a pin on the map and asks me to come. */
-function Meeting() {
-  const { meet, asked, panel } = useStore();
-  useEffect(() => { if (!meet) return; const t = setTimeout(() => { set({ meet: null }); }, 30_000); return () => { clearTimeout(t); }; }, [meet]);
-  if (!meet || asked || panel) return null;
-  const name = placeName(meet.x, meet.z);
-  return (
-    <div className="asked" role="alertdialog" aria-label="Come here" data-testid="meet">
-      <p>{meet.from} would like you to come. Place: {name}.</p>
-      <div className="choices"><button className="primary" onClick={() => { setGoal({ x: meet.x, z: meet.z, name }); set({ meet: null }); }}>Show me the way</button><button onClick={() => { set({ meet: null }); }}>Not now</button></div>
-    </div>
-  );
-}
-
-function Note() {
+export function Note() {
   const note = useStore((s) => s.note);
   return <div className="note" role="status">{note && <p key={note.id}>{note.text}</p>}</div>;
 }
 
 /** What time it is for the other, and at home. */
-function Times() {
+export function Times() {
   const { zones, partner, raining } = useStore(), [, tick] = useReducer((n: number) => n + 1, 0);
   useEffect(() => { const t = setInterval(tick, 5000); return () => { clearInterval(t); }; }, []);
   const now = serverNow(), theirs = clockText(now, zones.partner), house = clockText(now, zones.house);
@@ -228,7 +215,7 @@ function Times() {
   );
 }
 
-function Ring() {
+export function Ring() {
   const [, draw] = useReducer((n: number) => n + 1, 0);
   useEffect(() => { wheel.listeners.add(draw); return () => { wheel.listeners.delete(draw); }; }, []);
   const w = wheel.now;
@@ -245,7 +232,7 @@ function Ring() {
   );
 }
 
-function Chat() {
+export function Chat() {
   const { chat, chatOpen, memberId, unread, touch } = useStore();
   const [text, setText] = useState('');
   const end = useRef<HTMLDivElement>(null);

@@ -31,6 +31,8 @@ Licence text: `docs/licences/LICENSE-ROCKETBOX.md`. Adults only.
 | avatars/dance-female.glb | Rocketbox dance clips, converted by codepawl | Microsoft | MIT | https://huggingface.co/datasets/codepawl/rocketbox-motions-glb |
 | avatars/dance-male.glb | Rocketbox dance clips, converted by codepawl | Microsoft | MIT | https://huggingface.co/datasets/codepawl/rocketbox-motions-glb |
 
+The people of the city: `city/people.bin` and `city/people/*` are 28 more adults of the same library, by the same author, licence and release, made smaller and packed by `scripts/city-people.ts`.
+
 ## Textures and skies
 
 | File | Name | Author | Licence | URL |
@@ -43,6 +45,9 @@ Licence text: `docs/licences/LICENSE-ROCKETBOX.md`. Adults only.
 | textures/painted_plaster_wall/ | Painted Plaster Wall | Amal Kumar | CC0 1.0 | https://polyhaven.com/a/painted_plaster_wall |
 | textures/oak_veneer_01/ | Oak Veneer 01 | Jenelle van Heerden | CC0 1.0 | https://polyhaven.com/a/oak_veneer_01 |
 | textures/black_walnut_veneer_01/ | Black Walnut Veneer 01 | Jenelle van Heerden | CC0 1.0 | https://polyhaven.com/a/black_walnut_veneer_01 |
+| textures/asphalt_02/ | Asphalt 02 | Rob Tuytel | CC0 1.0 | https://polyhaven.com/a/asphalt_02 |
+| textures/concrete_pavers_02/ | Concrete Pavers 02 | Amal Kumar | CC0 1.0 | https://polyhaven.com/a/concrete_pavers_02 |
+| textures/grass_path_2/ | Grass Path 2 | Rob Tuytel | CC0 1.0 | https://polyhaven.com/a/grass_path_2 |
 | skies/qwantani_dawn_puresky.hdr | Qwantani Dawn (Pure Sky) | Greg Zaal, Jarod Guest | CC0 1.0 | https://polyhaven.com/a/qwantani_dawn_puresky |
 | skies/qwantani_afternoon_puresky.hdr | Qwantani Afternoon (Pure Sky) | Greg Zaal, Jarod Guest | CC0 1.0 | https://polyhaven.com/a/qwantani_afternoon_puresky |
 | skies/belfast_sunset_puresky.hdr | Belfast Sunset (Pure Sky) | Greg Zaal, Dimitrios Savva, Jarod Guest | CC0 1.0 | https://polyhaven.com/a/belfast_sunset_puresky |
@@ -65,4 +70,4 @@ The skeleton, walk, run and eating clips are used as they are. The body is round
 
 ## Made in code
 
-Terrazzo and lime-wash textures, walls, doors, windows, curtains, railings, lamps, all furniture, dishes, gifts, tools, gym machines, mirrors, stairs, blankets, the television programmes, every sound and all music, and the icon.
+Terrazzo and lime-wash textures, walls, doors, windows, curtains, railings, lamps, all furniture, dishes, gifts, tools, gym machines, mirrors, stairs, blankets, the television programmes, the vehicles and their cabins (`city/vehicles.bin`, `city/cabins.bin`), the dogs, cats, cows and birds of the city (`city/animals.bin`), every sound and all music, and the icon.

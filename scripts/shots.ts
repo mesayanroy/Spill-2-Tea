@@ -16,7 +16,7 @@ const jobs: (readonly [string, string])[] = custom.length ? custom : [
   ['avatar_walk', 'room=living_room&view=avatar&who=Female_Adult_01,Male_Adult_06&speed=1.3&yaw=0.9'],
 ];
 await mkdir(OUT, { recursive: true });
-const browser = await chromium.launch({ channel: 'chrome', args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--mute-audio'] });
+const browser = await chromium.launch({ channel: 'chrome', args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--mute-audio', ...(process.env.UNCAP ? ['--disable-gpu-vsync', '--disable-frame-rate-limit'] : [])] });
 const t0 = Date.now(), failed: string[] = [];
 await Promise.all(Array.from({ length: Math.min(2, jobs.length) }, async (_, worker) => {
   let loaded = false, seen = 0;

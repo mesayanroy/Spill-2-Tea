@@ -155,12 +155,13 @@ export class Life {
       const items = await sql<{ id: string; item: string; state: 'stored' | 'wrapped' | 'placed' }>('select id, item, state from owned_items where owner_id = $1 order by at', [member]);
       const [p] = await sql<{ meals: number }>('select meals from pantry where home_id = $1', [home]);
       const last = await sql<{ amount: number; why: string; at: Date }>('select amount, why, at from ledger where member_id = $1 order by id desc limit 12', [member]);
+      const flats = await sql<{ flat: string; mine: boolean }>('select flat, owner_id = $2 as mine from flats where home_id = $1 order by at', [home, member]), tickets = await sql<LifeView['tickets'][number]>('select id, from_city as "from", to_city as "to", kind as by from tickets where owner_id = $1 and used_at is null order by at', [member]);
       const combined = h.members.reduce((s, m) => s + m.hearts, 0), needs = ({ energy, food, hygiene, fitness, mood }: Needs): Needs => ({ energy, food, hygiene, fitness, mood });
       return {
         bond: h.bond, trust: h.trust, level: levelFor(combined), combined: Math.floor(combined), coins: me.coins, hearts: Math.floor(me.hearts), needs: needs(me), health: health(me), welcome: me.welcome,
         partner: you ? { hearts: Math.floor(you.hearts), mood: you.mood, health: health(you) } : null,
         work: { job: work!.job as JobId, today: work!.today, left: Math.max(0, PAID_SESSIONS_PER_DAY - work!.today), sessions: work!.ever }, items, pantry: p?.meals ?? 0, ...(await this.closet(sql, member)),
-        ledger: last.map((l) => ({ amount: l.amount, why: l.why, at: l.at.getTime() })),
+        flats, tickets, ledger: last.map((l) => ({ amount: l.amount, why: l.why, at: l.at.getTime() })),
       };
     });
   }
@@ -175,6 +176,45 @@ export class Life {
       if (!(await this.book(sql, h, this.who(h, member), -item.price, `bought ${item.name}`, `buy:${key}`))) return null;
       const [o] = await sql<{ id: string }>('insert into owned_items (home_id, owner_id, item, state, place, spot) values ($1, $2, $3, $4, $5, $6) returning id', [home, member, item.id, parks ? 'placed' : 'stored', parks ? 'floor' : null, parks ? JSON.stringify(DRIVE) : null]);
       return parks ? o!.id : null;
+    });
+  }
+
+  // ---- Out in the city ------------------------------------------------------------------------------------------
+
+  /** Pays for something that is used up on the spot. False when this very payment was made before. */
+  charge(home: string, member: string, amount: number, why: string, key: string): Promise<boolean> {
+    return amount > 0 ? this.change(home, async (sql, h) => this.book(sql, h, this.who(h, member), -Math.round(amount), why, key)) : Promise.resolve(true);
+  }
+  /** What was paid for could not be had after all. */
+  giveBack(home: string, member: string, amount: number, why: string, key: string): Promise<boolean> { return this.change(home, async (sql, h) => this.book(sql, h, this.who(h, member), Math.round(amount), why, `back:${key}`)); }
+  async canPay(member: string, amount: number): Promise<boolean> { return ((await this.db.sql<{ coins: number }>('select coins from wallets where member_id = $1', [member]))[0]?.coins ?? 0) >= amount; }
+  /** A flat belongs to whoever paid, and both have the key. */
+  buyFlat(home: string, member: string, flat: { id: string; name: string; price: number }, key: string): Promise<void> {
+    return this.change(home, async (sql, h) => {
+      if ((await sql('select 1 from flats where home_id = $1 and flat = $2', [home, flat.id])).length) refuse('own_flat');
+      if (await this.book(sql, h, this.who(h, member), -flat.price, `bought ${flat.name}`, `flat:${key}`)) await sql('insert into flats (home_id, owner_id, flat, price, at) values ($1,$2,$3,$4,$5)', [home, member, flat.id, flat.price, new Date(this.now())]);
+    });
+  }
+  async flats(home: string): Promise<string[]> { return (await this.db.sql<{ flat: string }>('select flat from flats where home_id = $1', [home])).map((f) => f.flat); }
+  /** One ticket for each name, all paid by the first. */
+  buyTickets(home: string, member: string, t: { from: string; to: string; kind: 'flight' | 'coach'; price: number; line: string }, owners: string[], key: string): Promise<void> {
+    return this.change(home, async (sql, h) => {
+      const [n] = await sql<{ n: number }>('select count(*)::int as n from tickets where home_id = $1 and used_at is null', [home]);
+      if (n!.n + owners.length > 12) refuse('enough_tickets');
+      if (!(await this.book(sql, h, this.who(h, member), -t.price * owners.length, t.line, `ticket:${key}`))) return;
+      for (const o of owners) await sql('insert into tickets (home_id, owner_id, from_city, to_city, kind, price, at) values ($1,$2,$3,$4,$5,$6,$7)', [home, this.who(h, o).id, t.from, t.to, t.kind, t.price, new Date(this.now())]);
+    });
+  }
+  async tickets(member: string): Promise<{ id: string; from: string; to: string; kind: 'flight' | 'coach' }[]> { return this.db.sql('select id, from_city as "from", to_city as "to", kind from tickets where owner_id = $1 and used_at is null', [member]); }
+  async useTicket(member: string, id: string): Promise<boolean> { return (await this.db.sql('update tickets set used_at = $3 where id = $1 and owner_id = $2 and used_at is null returning id', [id, member, new Date(this.now())])).length > 0; }
+  /** From one purse into the other. */
+  giveCoins(home: string, member: string, amount: number, key: string): Promise<boolean> {
+    return this.change(home, async (sql, h) => {
+      const me = this.who(h, member), you = this.other(h, member);
+      if (!(await this.book(sql, h, me, -amount, `for ${you.name}`, `present:${key}`))) return false;
+      await this.book(sql, h, you, amount, `from ${me.name}`, `present:${key}`);
+      await this.careFor(sql, h, 'gift', member, { together: true, key: `present:${key}` });
+      return true;
     });
   }
 

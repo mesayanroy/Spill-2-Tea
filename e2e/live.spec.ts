@@ -2,6 +2,8 @@ import { execSync } from 'node:child_process';
 import { expect, test, type Page } from '@playwright/test';
 import { DOINGS, FULL_PRESS, GAMES, GOAL, objectById } from '@s2t/shared';
 import { face, fill, free, inside, open, photo, pick, snap, together, walkTo, workSession } from './helpers';
+import { coins as purse, getIn, outside, riding, stroll, waits } from './out';
+import { cityPlan, unitsNear } from '@s2t/shared/city';
 
 // The published site, exactly as players get it: LIVE=https://… pnpm e2e:live. Two separate browsers, one on a laptop and one on a phone.
 const LIVE = process.env.LIVE, coins = async (p: Page) => Number(await p.getByTestId('coins').textContent());
@@ -139,6 +141,34 @@ test('the plan, the remote, running, jumping and a voice chat on the published s
   await expect(b.getByRole('heading', { name: 'You have left the house' })).toBeVisible(); await expect(a.getByTestId('partner')).toHaveText('Ben is asleep'); await photo(b, 'live-16-left');
   await b.getByRole('button', { name: 'Open another home' }).tap(); await expect(b.getByRole('button', { name: 'I have a room code' })).toBeVisible(); await photo(b, 'live-17-another');
   await b.getByRole('button', { name: 'Back to the home of Ben and Asha' }).tap(); await inside(b); await expect(b.getByTestId('partner')).toHaveText('Asha is home'); await expect(a.getByTestId('partner')).toHaveText('Ben is home');
+});
+
+test('out into the city on the published site, one on a laptop and one on a phone', async ({ browser }) => {
+  test.setTimeout(420_000);
+  const front = await browser.newPage(); await front.goto('/'); await expect(front.getByRole('heading', { name: 'Spill 2 Tea', level: 1 })).toBeVisible(); await expect(front.locator('.flight.on')).toBeVisible({ timeout: 60_000 }); await photo(front, 'live-20-first-page'); await front.close();
+  const a = await open(browser), b = await open(browser, 'lite', undefined, { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+  await fill(a, 'Asha', 'Female_Adult_08'); await inside(a);
+  await fill(b, 'Ben', 'Male_Adult_08', (await a.getByTestId('code').textContent())!); await a.getByRole('button', { name: 'Let them in' }).click(); await inside(b); await b.getByRole('button', { name: 'Got it' }).tap();
+  await walkTo(a, 41, 20.2); await pick(a, 'e', [41, 21.4, 1.4], 'Go out into the city'); await outside(a); await expect(b.getByTestId('partner')).toHaveText('Asha is out in Kolkata');
+  await walkTo(b, 41, 20.2); await face(b, 41, 21.4, 1.4); await b.getByRole('button', { name: 'Use', exact: true }).tap(); await outside(b); await expect(b.getByTestId('partner')).toHaveText('Asha is here with you'); await photo(b, 'live-21-gate');
+  console.log(`in the street, laptop: ${await speed(a)}. phone size: ${await speed(b)}`);
+
+  // A walk to the café on the corner, and a coffee on Asha.
+  const before = await purse(a), cafe = unitsNear(cityPlan('kolkata'), { x: 110, z: 45 }, 12).find((u) => u.kind === 'cafe')!;
+  await stroll(a, 41, 27.4); await stroll(b, 42.4, 27.4); await Promise.all([a, b].map((p, i) => stroll(p, cafe.door.x + 1.4 + i * 0.5, cafe.door.z + (i ? 0.5 : -0.3), 0.8)));
+  await a.keyboard.press('e'); await a.getByRole('button', { name: 'Filter coffee for two' }).click(); await b.getByRole('button', { name: /^Yes/ }).tap(); await expect.poll(() => purse(a)).toBe(before - 24); expect(await purse(b)).toBe(300);
+  await a.waitForTimeout(2500); await Promise.all([photo(a, 'live-22-coffee-a'), photo(b, 'live-23-coffee-b')]); await a.keyboard.press('x'); await b.getByRole('button', { name: 'Stop' }).tap();
+
+  // Every way of looking, with keys and with a finger.
+  await stroll(a, 108.6, 47.5); await stroll(b, 108.6, 49); await a.keyboard.press('g'); await expect(a.getByTestId('views').getByRole('button', { name: 'Behind me' })).toHaveAttribute('aria-pressed', 'true'); await a.waitForTimeout(700); await photo(a, 'live-24-behind');
+  const view = b.getByRole('button', { name: 'View' }); await view.tap(); await view.tap(); await expect(view).toContainText('From above'); await b.waitForTimeout(1500); await photo(b, 'live-25-above'); await b.getByRole('button', { name: 'Back to my eyes' }).tap(); await a.keyboard.press('g'); await a.waitForTimeout(1500); await photo(a, 'live-26-above'); await a.keyboard.press('g');
+
+  // A taxi for two, called with the phone.
+  await a.keyboard.press('p'); await a.getByRole('button', { name: 'Cabs' }).click(); await a.getByRole('button', { name: /^Ride to/ }).last().click(); await waits(a); await getIn(a); await getIn(b, true); await a.waitForTimeout(1000); await photo(b, 'live-27-taxi');
+  await expect(b.getByTestId('journey')).toContainText('to go', { timeout: 15_000 }); for (const p of [a, b]) { await p.getByRole('button', { name: 'Arrive at once' }).click({ timeout: 9000 }); await riding(p, false); }
+
+  // And home again.
+  await a.keyboard.press('l'); await a.getByRole('button', { name: 'Be home at once' }).click(); await b.getByRole('button', { name: 'Go home' }).tap(); await b.getByRole('button', { name: 'Be home at once' }).tap(); await inside(a); await expect(a.getByTestId('partner')).toHaveText('Ben is home', { timeout: 40_000 }); await free(a); expect((await snap(a)).room).toBe('entry');
 });
 
 test('the house server falls asleep in the middle of a visit, and both are back by themselves', async ({ browser }) => {

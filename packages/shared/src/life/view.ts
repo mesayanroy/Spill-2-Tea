@@ -12,5 +12,7 @@ export type LifeView = {
   garments: Garment[]; choice: Choice;
   /** Meals worth of ingredients on the shelves. */
   pantry: number;
+  /** Homes away from home, of either of the two, and tickets that have not been used. */
+  flats: { flat: string; mine: boolean }[]; tickets: { id: string; from: string; to: string; by: 'flight' | 'coach' }[];
   ledger: { amount: number; why: string; at: number }[];
 };

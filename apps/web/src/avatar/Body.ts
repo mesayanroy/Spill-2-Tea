@@ -27,6 +27,8 @@ export type Drive = {
   lift?: number;
   /** How much of that is a jump: the knees come up, and landing is heard. */
   air?: number;
+  /** Height of what they stand on, out in the city. At home the floor plan knows it. */
+  ground?: number;
   /** Falling to the own left, in radians, as a keeper does. */
   tilt?: number;
   /** How much of the gaze still moves the head. */
@@ -63,6 +65,8 @@ export class Body {
   private turning = 0;
   /** Metres off the floor in a jump. */
   air = 0;
+  /** Height of the floor that hands and feet are measured from. */
+  private base = 0;
   private run = 0; private fly = 0; private dip = 0;
   private settled = 0; // 0 on the feet, 1 on the furniture
   private lastRest: Rest | null = null;
@@ -96,6 +100,15 @@ export class Body {
     }
   }
 
+  /** Turns the face to a point in the world, as for a picture: as far as a neck goes. */
+  regard(point: THREE.Vector3): void {
+    const head = this.rig.bone('Bip01 Head'), neck = this.rig.bone('Bip01 Neck'), from = new THREE.Vector3(), want = new THREE.Vector3(), turn = new THREE.Quaternion(), own = new THREE.Quaternion(), above = new THREE.Quaternion();
+    for (const [bone, share] of [[neck, 0.45], [head, 1]] as const) {
+      head.updateWorldMatrix(true, false); from.setFromMatrixColumn(head.matrixWorld, 1).normalize(); want.copy(point).sub(this.eye()).normalize(); // biped bones point along x, and look along y
+      const angle = from.angleTo(want); if (angle < 0.01 || angle > 2) return; turn.setFromAxisAngle(from.clone().cross(want).normalize(), Math.min(angle, 0.75) * share);
+      bone.parent!.getWorldQuaternion(above); bone.getWorldQuaternion(own); bone.quaternion.copy(above.invert().multiply(turn).multiply(own)); bone.updateWorldMatrix(false, true);
+    }
+  }
   /** Clothes, hair, make-up and what sits on the body. Cheap to call again with the same look. */
   wear(look: Look): void {
     const key = JSON.stringify(look);
@@ -122,6 +135,7 @@ export class Body {
   /** Clip, furniture, lean and gaze. Hands and faces that need the other person follow in `touch`. */
   update(dt: number, d: Drive): void {
     this.clock += dt;
+    this.base = d.ground ?? 0;
     this.at.x = d.x; this.at.z = d.z; this.at.yaw = d.yaw;
     this.rig.begin();
     const w = d.pose ? (d.w ?? 1) : 0, rest = d.rest ?? null;
@@ -132,7 +146,7 @@ export class Body {
     this.choose(dt, d, rest);
     this.anim.update(dt);
 
-    this.root.position.set(d.x, rest ? 0 : floorY(d.x, d.z) + (d.lift ?? 0), d.z);
+    this.root.position.set(d.x, (d.ground ?? (rest ? 0 : floorY(d.x, d.z))) + (rest ? 0 : d.lift ?? 0), d.z);
     this.root.quaternion.setFromAxisAngle(UP, d.yaw);
     if (d.tilt) this.root.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(Z, -d.tilt));
     if (s > 0 && this.lastRest) this.settle(this.lastRest, s, d.pose);
@@ -231,10 +245,10 @@ export class Body {
     if (r.kind !== 'sit') return;
     const left = new THREE.Vector3(ahead.z, 0, -ahead.x);
     for (const side of ['L', 'R'] as const) {
-      const hip = this.rig.at(`Bip01 ${side} Thigh`), foot = hip.clone().addScaledVector(ahead, 0.44).addScaledVector(left, side === 'L' ? 0.02 : -0.02).setY(this.rig.ankle);
-      if (push !== undefined) foot.addScaledVector(ahead, 0.02 + 0.3 * push).setY(0.42);
-      if (slide !== undefined) foot.addScaledVector(ahead, 0.04 + slide).setY(0.36);
-      if (pedal !== undefined) { const a = (pedal + (side === 'L' ? 0.5 : 0)) * Math.PI * 2; foot.addScaledVector(ahead, 0.15 * Math.sin(a) - 0.19).setY(0.4 + 0.15 * Math.cos(a)); }
+      const hip = this.rig.at(`Bip01 ${side} Thigh`), foot = hip.clone().addScaledVector(ahead, 0.44).addScaledVector(left, side === 'L' ? 0.02 : -0.02).setY(this.base + this.rig.ankle);
+      if (push !== undefined) foot.addScaledVector(ahead, 0.02 + 0.3 * push).setY(this.base + 0.42);
+      if (slide !== undefined) foot.addScaledVector(ahead, 0.04 + slide).setY(this.base + 0.36);
+      if (pedal !== undefined) { const a = (pedal + (side === 'L' ? 0.5 : 0)) * Math.PI * 2; foot.addScaledVector(ahead, 0.15 * Math.sin(a) - 0.19).setY(this.base + 0.4 + 0.15 * Math.cos(a)); }
       this.rig.reach(`Bip01 ${side} Thigh`, `Bip01 ${side} Calf`, `Bip01 ${side} Foot`, this.rig.at(`Bip01 ${side} Foot`).lerp(foot, s), ahead.clone().setY(0.35), true);
       this.flatFoot(side, s);
     }
@@ -284,7 +298,7 @@ export class Body {
     for (const c of p.contacts) {
       const s = c.hand, arm = `Bip01 ${s} UpperArm`, fore = `Bip01 ${s} Forearm`, hand = `Bip01 ${s} Hand`;
       const target = c.to === 'space'
-        ? vec([c.offset[0], 0, c.offset[2]]).applyAxisAngle(UP, anchor.yaw).add(new THREE.Vector3(anchor.x, c.offset[1], anchor.z))
+        ? vec([c.offset[0], 0, c.offset[2]]).applyAxisAngle(UP, anchor.yaw).add(new THREE.Vector3(anchor.x, this.base + c.offset[1], anchor.z))
         : (c.to === 'self' ? this : other).rig.point(c.bone ?? 'Bip01 Spine2', c.offset, c.to === 'self' ? 1 : fit);
       const pole = vec(c.elbow ?? [s === 'L' ? 0.6 : -0.6, -1, -0.3]).applyQuaternion(heading).normalize();
       this.rig.reach(arm, fore, hand, this.rig.at(hand).lerp(target, w), pole);

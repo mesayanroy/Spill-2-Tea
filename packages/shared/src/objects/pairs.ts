@@ -50,6 +50,7 @@ export const PAIRS: Record<PairId, PairAction> = {
   cook: p('cook', 'Cook together', '{name} would like to cook with you', null, 'stove', 0, 0, { hidden: true }),
   eat: p('eat', 'Eat together', '{name} asks you to the table', null, 'table', 8, 14, { hidden: true }),
   ...(Object.fromEntries((Object.keys(GAMES) as GameId[]).map((id) => [id, p(id, GAMES[id].alone ? `${GAMES[id].name} together` : GAMES[id].name, GAMES[id].ask, 'sport', 'game', 0, 0, { hidden: true })])) as Record<GameId, PairAction>),
+  photo: p('photo', 'Photo together', '{name} would like a picture of you two', null, 'stand', 0, 45, { hidden: true }),
   give: p('give', 'Give the gift', '{name} has something for you', null, 'stand', 1.5, 2.5, { hidden: true }),
 };
 export const isPair = (id: string): id is PairId => Object.hasOwn(PAIRS, id);

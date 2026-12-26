@@ -46,4 +46,4 @@ export type HouseObject = {
   pin?: Vec3;
 };
 
-export type PairId = 'hug' | 'long_hug' | 'comfort' | 'kiss_cheek' | 'kiss_forehead' | 'kiss' | 'hold_hands' | 'slow_dance' | 'dance' | 'high_five' | 'cuddle' | 'head_on_shoulder' | 'lap_rest' | 'bed_cuddle' | 'sleep' | 'sleep_back' | 'tea' | 'cook' | 'eat' | 'give' | GameId | SharedDoing;
+export type PairId = 'hug' | 'long_hug' | 'comfort' | 'kiss_cheek' | 'kiss_forehead' | 'kiss' | 'hold_hands' | 'slow_dance' | 'dance' | 'high_five' | 'cuddle' | 'head_on_shoulder' | 'lap_rest' | 'bed_cuddle' | 'sleep' | 'sleep_back' | 'tea' | 'cook' | 'eat' | 'give' | 'photo' | GameId | SharedDoing;
