@@ -1,0 +1,13 @@
+import { shade, type Build, type Colour, type Finish, type Glyphs } from './build';
+
+/** What the great buildings have in common: colours, domes, pavilions and arches. */
+export const MARBLE: Colour = 0xf0ece2, SAND: Colour = 0xd9bd8f, STEEL: Colour = 0x9aa4a8, GLASS: Colour = 0xb9d3d6, IRON: Colour = 0x2a2e31, GOLD: Colour = 0xd3a13a, BRICK: Colour = 0xa9553c;
+export const m: Finish = { rough: 0.6 }, stone: Finish = { rough: 0.9 }, iron: Finish = { rough: 0.5, metal: 0.5 }, gold: Finish = { rough: 0.3, metal: 1 };
+export type Pen = { s: Build; c: Build; g: Glyphs };
+export const dome = (s: Build, x: number, y: number, z: number, r: number, tip = true, n = 22, fat = 1.08) => { s.turned(x, y, z, [...Array.from({ length: 9 }, (_, k) => { const a = (k / 8) * Math.PI * 0.5; return [r * Math.cos(a) * (1 + 0.09 * Math.sin(a * 2)), r * fat * Math.sin(a)] as const; })], n); if (tip) { s.paint(GOLD, gold); s.turned(x, y + r * fat - 0.05, z, [[r * 0.07, 0], [r * 0.1, r * 0.08], [r * 0.03, r * 0.16], [r * 0.05, r * 0.24], [0, r * 0.42]], 8); } };
+/** An open pavilion: columns, eaves and a dome. */
+export const pavilion = (s: Build, x: number, y: number, z: number, r: number, h: number, c: Colour, n = 8) => { for (let k = 0; k < n; k++) { const a = (k / n) * 6.283 + 0.39; s.paint(c, m); s.turned(x + Math.cos(a) * r, y, z + Math.sin(a) * r, [[r * 0.13, 0], [r * 0.09, h * 0.08], [r * 0.08, h * 0.88], [r * 0.14, h]], 7); } s.paint(shade(c, 0.95), m); s.turned(x, y + h, z, [[r * 1.12, 0], [r * 1.35, r * 0.1], [r * 1.2, r * 0.22], [r, r * 0.3]], n); s.paint(shade(c, 1.03), m); dome(s, x, y + h + r * 0.3, z, r * 0.95, true, 14); s.paint(shade(c, 0.8), stone); s.turned(x, y - 0.3, z, [[r * 1.3, 0], [r * 1.3, 0.3], [0, 0.3]], n); };
+/** A pointed arch cut into a wall, seen as dark depth with a frame. */
+export const arch = (s: Build, x: number, y: number, z: number, w: number, h: number, c: Colour, deep: Colour = 0x1c1712) => { const pts = (a: number, b: number) => { const o: [number, number][] = [[-a, 0], [a, 0], [a, b * 0.6]]; for (let k = 1; k < 6; k++) { const t = k / 6; o.push([a * Math.cos(t * 1.57) ** 0.8, b * 0.6 + b * 0.4 * Math.sin(t * 1.57)]); } o.push([0, b]); for (let k = 5; k > 0; k--) { const t = k / 6; o.push([-a * Math.cos(t * 1.57) ** 0.8, b * 0.6 + b * 0.4 * Math.sin(t * 1.57)]); } o.push([-a, b * 0.6]); return o.map(([p, q]) => [x + p, y + q] as [number, number]); }; s.paint(c, m); s.plate(pts(w / 2 + w * 0.09, h * 1.06), z + 0.06, 0.06); s.paint(deep, { rough: 0.9, lamp: 0.12 }); s.plate(pts(w / 2, h), z + 0.09, 0.01); };
+/** Four sides alike. */
+export const four = (s: Build, x: number, z: number, make: () => void) => { for (let k = 0; k < 4; k++) s.within(x, 0, z, (k * Math.PI) / 2, make); };

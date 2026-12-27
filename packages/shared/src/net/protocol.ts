@@ -40,6 +40,9 @@ export type MoveMsg = z.infer<typeof MoveMsg>;
 const far = z.number().finite().min(-9000).max(9000);
 export const RoamMsg = MoveMsg.extend({ x: far, y: z.number().finite().min(-3).max(400), z: far });
 export type RoamMsg = z.infer<typeof RoamMsg>;
+/** At the wheel of a vehicle of one's own: the same, but faster, and with the wheel turned. */
+export const DriveMsg = RoamMsg.extend({ speed: z.number().finite().min(-12).max(45), steer: z.number().finite().min(-1).max(1) });
+export type DriveMsg = z.infer<typeof DriveMsg>;
 /** A piece of a photograph on its way to the other. It is handed on and not kept. */
 export const PhotoMsg = z.object({ id: z.string().min(1).max(40), part: z.number().int().min(0).max(63), of: z.number().int().min(1).max(64), data: z.string().max(24_000), title: z.string().max(80), city: z.string().max(20).default('') });
 export type PhotoMsg = z.infer<typeof PhotoMsg>;
@@ -78,6 +81,8 @@ export type PlayerView = {
   ride: string;
   /** Has been through security. */
   cleared: boolean;
+  /** The shift under way, as JSON, see `Shift`. */
+  shift: string;
 };
 /** A gift or a dish somewhere in the house. `place` is an object id, or empty while someone carries it. */
 export type ThingKind = 'gift' | 'dish' | 'note' | 'item';
@@ -130,13 +135,38 @@ export const Wish = {
   /** `shop` is the one in the city, and missing at home. */
   buy: z.object({ item: id, key: id, shop: id.optional() }),
   /** Out of the front door into the garden, or straight up to the roof. And back in: from the door, or from wherever one is. */
-  go_out: z.object({ roof: z.boolean() }),
+  go_out: z.object({ roof: z.boolean(), /** Which city lies outside. Without it, the one they were in last. */ city: z.enum(['kolkata', 'haridwar', 'dehradun', 'rishikesh', 'bengaluru', 'hyderabad']).optional(), /** Out by way of the garage. */ garage: z.boolean().optional() }),
   go_in: z.object({ far: z.boolean() }),
   /** Coffee, a meal, a haircut, a film. With `treat` the other is invited to the same. */
   order: z.object({ shop: id, service: id, key: id, treat: z.boolean() }),
   /** Sits or lies down on something outside that is nobody's shop. */
   rest: z.object({ x: far, y: z.number().finite().min(-3).max(400), z: far, yaw: z.number().finite(), pose: z.enum(['sit', 'lie']) }),
   buy_flat: z.object({ flat: id, key: id }),
+  /** A flat for some days, paid beforehand. Again, and the days are added. */
+  rent_flat: z.object({ flat: id, days: z.union([z.literal(1), z.literal(3), z.literal(7)]), key: id }),
+  /** Asks the owner of a flat beside our house whether they would let or sell it to us. */
+  ask_owner: z.object({ flat: id }),
+  /** Checks in at the landmark one stands before. */
+  visit: z.object({}),
+  open_account: z.object({}),
+  /** Puts some of one's own coins away. How many is the player's wish; whether there are so many, and what comes back, is the server's business. */
+  save: z.object({ kind: z.enum(['fixed', 'fund']), plan: id, coins: z.number().int().min(1).max(100_000), key: id }),
+  take_out: z.object({ pot: id }),
+  /** From the showroom one stands in: waiting outside, or brought to the garage. */
+  buy_ride: z.object({ shop: id, model: id, paint: z.number().int().min(0).max(20), away: z.boolean(), key: id }),
+  /** Brings a vehicle home into the garage, from wherever it stands. */
+  tow: z.object({ ride: id }),
+  apply_job: z.object({ job: z.enum(['courier', 'taxi', 'bus', 'guide', 'pilot']), answers: z.array(z.number().int().min(0).max(9)).max(10) }),
+  start_shift: z.object({ job: z.enum(['courier', 'taxi', 'bus', 'guide', 'pilot']), /** A pilot says where to. */ to: id.optional() }),
+  /** Does what there is to do at the next stop. */
+  next_stop: z.object({ answer: z.number().int().min(0).max(9).optional() }),
+  end_shift: z.object({}),
+  /** What a pilot does, at its moment. */
+  pilot_act: z.object({ n: z.number().int().min(0).max(20) }),
+  /** The notices have been looked at. */
+  seen: z.object({}),
+  /** Leaves the room for good. One can come back while the other is still in it. When both have left, it is gone with everything in it. */
+  move_out: z.object({}),
   /** Up to a flat of one's own, or down to its street. */
   lift: z.object({ flat: id, up: z.boolean() }),
   /** Calls a cab to the kerb. */

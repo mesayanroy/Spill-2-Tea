@@ -1,6 +1,7 @@
 import { OBJECTS, type CookView, type GameView, type PairView, type Placed, type Pose, type RoomId, type ThingView } from '@s2t/shared';
 import type { Trip } from '@s2t/shared/city';
 import type { Body } from './avatar/Body';
+import type { CarView } from './city/own';
 
 /** Live values read and written every frame. Kept out of React on purpose. */
 export const live = {
@@ -21,6 +22,7 @@ export const live = {
    * `spot` is a seat outside, `having` what is being had there, `ride` a seat in something that drives or flies.
    */
   zone: '', partnerZone: '', spot: { me: '', partner: '' }, having: { me: '', partner: '' }, ride: { me: '', partner: '' }, trip: null as Trip | null, cleared: false,
+  /** The vehicles of the two, wherever they stand. */ checked: new Map<string, number>(), cars: new Map<string, CarView>(),
   /** Set when the server puts me somewhere, and the number of the last time I followed. */
   correct: null as Placed | null, placed: 0,
   /** "object/anchor" for each, and what they are doing or carrying. */

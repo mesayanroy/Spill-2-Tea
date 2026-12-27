@@ -37,7 +37,7 @@ export function createApp(cfg: Config) {
   const guesses = new RateLimit(cfg.codeGuesses ?? 12, 10 * 60_000);
   const creates = new RateLimit(cfg.codeGuesses ? 1000 : 10, 60 * 60_000);
   const visitors = new RateLimit(cfg.codeGuesses ? 1000 : 30, 60 * 60_000);
-  const rooms = new Map<string, Promise<string>>();
+  const rooms = new Map<string, Promise<string>>(), opened = new Map<string, string>();
   const allowed = (origin?: string | null) => (origin && cfg.webOrigins.includes(origin) ? origin : cfg.webOrigins[0] ?? '');
 
   // No public matchmaking: seats come from /api/enter only. Reconnecting needs the private reconnection token.
@@ -52,7 +52,7 @@ export function createApp(cfg: Config) {
       if (id && matchMaker.getLocalRoomById(id)) return id;
       if (rooms.get(homeId) !== known) return roomFor(homeId);
     }
-    const made = matchMaker.createRoom(ROOM_NAME, { homeId }).then((r) => r.roomId);
+    const made = matchMaker.createRoom(ROOM_NAME, { homeId }).then((r) => { opened.set(homeId, r.roomId); return r.roomId; });
     rooms.set(homeId, made);
     return made;
   };
@@ -80,6 +80,8 @@ export function createApp(cfg: Config) {
     const id = await rooms.get(homeId)?.catch(() => null);
     return id ? (matchMaker.getLocalRoomById(id) as unknown as HomeRoom | undefined) ?? null : null;
   };
+  const sweep = () => { accounts.sweep((home) => { const id = opened.get(home); return !!id && !!matchMaker.getLocalRoomById(id); }).catch((e: Error) => { console.error('empty homes could not be looked for:', e.message); }); };
+  setTimeout(sweep, 20_000).unref(); setInterval(sweep, 3600_000).unref();
   const guests = !!cfg.guests && cfg.db.local && !cfg.supabase, localSignIn = cfg.db.local && !cfg.supabase && !guests;
 
   return defineServer({

@@ -1,8 +1,10 @@
-import { COACH_SECONDS, FLIGHT, GROUND, ROAD, busAt, cityPlan, coachStation, driven, flightAt, isCity, kerbBeside, newCar, onWay, rideOf, roadRoute, type CityId, type Plan, type Trip, type Way } from '@s2t/shared/city';
+import { COACH_SECONDS, FLIGHT, GROUND, ROAD, busAt, cityPlan, coachStation, driven, flightAt, isCity, kerbBeside, newCar, onWay, ownRide, rideOf, roadRoute, type CityId, type Plan, type Trip, type Way } from '@s2t/shared/city';
+import { ownAt } from './own';
 import { VEHICLES, type Vehicle, type VehicleKind } from './life/vehicles';
 
 /** A vehicle somebody of us rides in or waits for: where it is, and what one sees of the journey. */
-export type Ride = Vehicle & { /** Which city lies outside the windows. */ city: CityId; /** 0 in the clear, 1 with nothing but white outside. */ cloud: number; /** 1 while the eyes are closed for a moment. */ veil: number; /** On its way, not waiting or coming. */ going: boolean; /** Metres still to go, or seconds of a flight. */ left: number; power: number };
+export type Ride = Vehicle & { /** Which city lies outside the windows. */ city: CityId; /** 0 in the clear, 1 with nothing but white outside. */ cloud: number; /** 1 while the eyes are closed for a moment. */ veil: number; /** On its way, not waiting or coming. */ going: boolean; /** Metres still to go, or seconds of a flight. */ left: number; power: number;
+  /** One of our own: its id. */ own?: string; /** Two wheels: no walls, and seen in the open. */ open?: boolean; /** The cabin one sees from within, when it is not that of its own kind. */ cabin?: VehicleKind };
 const ways = new Map<string, Way>();
 /** The streets a cab takes. Both of us and the server work out the same. */
 export function wayOfTrip(t: Trip): Way { let w = ways.get(t.id); if (!w) { ways.clear(); ways.set(t.id, (w = roadRoute(cityPlan(t.city), { x: t.x0, z: t.z0 }, { x: t.x1, z: t.z1 }))); } return w; }
@@ -35,7 +37,7 @@ export function tripRide(t: Trip, now: number): Ride {
     return at('coach', 0x2f6f63, x, ROAD, z, yaw, { city: id, run: first ? d : 900 - d, steer: p.bend * (first ? 0.6 : -0.6), braking: !first && u < 5, going: s > 0, left: Math.max(0, COACH_SECONDS - s), veil: ease(1 - (Math.abs(s - HALF) - 1.6) / 1.6) });
   }
   const to = isCity(t.to) ? t.to : t.city, u = Math.min(FLIGHT.end, Math.max(0, s)), f = flightAt(t.city, to, u);
-  return at('jet', 0x1f6f78, f.x, f.y, f.z, f.yaw, { pitch: -f.pitch, roll: f.roll, city: f.city, cloud: f.cloud, veil: f.veil, going: s > 0, left: Math.max(0, FLIGHT.end - s), power: f.power, run: f.ground ? u * 6 : 0 });
+  return at('jet', 0x1f6f78, f.x, f.y, f.z, f.yaw, { pitch: f.pitch, roll: f.roll, city: f.city, cloud: f.cloud, veil: f.veil, going: s > 0, left: Math.max(0, FLIGHT.end - s), power: f.power, run: f.ground ? u * 6 : 0 });
 }
 const bus = newCar();
 /** A bus of the lines that run by the clock. */
@@ -45,10 +47,13 @@ export function busRide(plan: Plan, id: number, now: number): Ride | null {
 /** What somebody rides in, from what the server says of them. */
 export function rideNow(ride: string, trip: Trip | null, zone: string, now: number): (Ride & { seat: number }) | null {
   const r = rideOf(ride); if (!r) return null;
+  const own = ownRide(ride); if (own) { const o = ownAt(own.id, performance.now()); return o && { ...o, seat: own.seat }; }
   if (r.bus !== null) { const b = isCity(zone) ? busRide(cityPlan(zone), r.bus, now) : null; return b && { ...b, seat: r.seat }; }
   return trip && trip.id === r.id ? { ...tripRide(trip, now), seat: r.seat } : null;
 }
 /** Which of the seats the two of us get. */
 export const SEATS: Partial<Record<VehicleKind, readonly [number, number]>> = { cab: [2, 3], taxi: [2, 3], auto: [1, 2], bus: [9, 10], coach: [9, 10], jet: [19, 20] };
+/** Where somebody sits in it. From within it is the seat of the cabin that is drawn, from outside that of the vehicle itself. In our own the first of us drives. */
+export const seatIn = (r: Ride, seat: number, within: boolean): readonly [number, number, number] => { if (!r.own) return seatAt(r.kind, seat); const kind = within ? r.cabin ?? r.kind : r.kind, { seats } = VEHICLES[kind], wheel = seats[0]!, side = seats[1]!; return seat ? (kind === 'bus' ? seats[9]! : side) : r.open ? wheel : kind === 'bus' ? [wheel[0], wheel[1] - 0.1, wheel[2]] : [wheel[0], side[1], wheel[2]]; };
 export const seatAt = (kind: VehicleKind, seat: number): readonly [number, number, number] => VEHICLES[kind].seats[SEATS[kind]?.[seat ? 1 : 0] ?? 1]!;
 export { GROUND };

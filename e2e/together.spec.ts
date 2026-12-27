@@ -55,8 +55,8 @@ test('from one room to another on the map, by keys alone, and out of the front d
   await a.keyboard.press('m'); await expect(plan.getByLabel('From where')).toHaveValue(''); await plan.getByLabel('To where').selectOption('Ben'); await expect(plan.locator('.beside b')).toHaveText('To Ben'); await a.keyboard.press('m'); await expect(plan).toHaveCount(0);
   // Out, and in again to the same place. A second thought is allowed.
   await a.keyboard.press('l'); await a.getByRole('button', { name: 'Stay', exact: true }).click(); await expect(a.getByRole('dialog')).toHaveCount(0);
-  const was = await snap(a); await a.keyboard.press('l'); await photo(a, 'n-leave'); await a.getByRole('button', { name: 'Leave', exact: true }).click();
-  await expect(a.getByRole('heading', { name: 'You have left the house' })).toBeVisible(); await photo(a, 'n-left'); await expect(b.getByTestId('partner')).toHaveText('Asha is asleep');
+  const was = await snap(a); await a.keyboard.press('l'); await photo(a, 'n-leave'); await a.getByRole('button', { name: 'Take a break' }).click();
+  await expect(a.getByRole('heading', { name: 'You are taking a break' })).toBeVisible(); await photo(a, 'n-left'); await expect(b.getByTestId('partner')).toHaveText('Asha is asleep');
   await a.getByRole('button', { name: 'Go back in' }).click(); await inside(a); await expect(a.getByTestId('partner')).toHaveText('Ben is home'); await expect(b.getByTestId('partner')).toHaveText('Asha is home');
   const now = await snap(a); expect(Math.hypot(now.me.x - was.me.x, now.me.z - was.me.z)).toBeLessThan(1.5);
 });

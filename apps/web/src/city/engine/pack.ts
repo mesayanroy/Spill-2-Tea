@@ -1,4 +1,4 @@
-import { FACE, HOME_CITY, HOME_PLOT, LAMP_EVERY, PAVE, ROAD, STYLES, airportOf, dice, sidesOf, thingsOf, type Block, type Part, type Plan, type Rect } from '@s2t/shared/city';
+import { FACE, HOME_PLOT, LAMP_EVERY, PAVE, ROAD, STYLES, airportOf, dice, sidesOf, thingsOf, type Block, type Part, type Plan, type Rect } from '@s2t/shared/city';
 import type { Masses } from './masses';
 import { hillAt } from './special';
 
@@ -74,7 +74,7 @@ function ground(p: Plan, i0: number, i1: number, j0: number, j1: number, blocks:
       const base = b.use === 'square' ? G.stone : b.use === 'fields' ? G.field : GREEN.has(b.use) ? G.grass : G.yard;
       if (b.use === 'green' || b.use === 'park') { // two crossing paths in every garden
         const cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2, w = 1.7; for (const [a, c] of [[r.x0, cx - w], [cx + w, r.x1]] as const) { m.flat(a, r.z0, c, cz - w, PAVE, base); m.flat(a, cz + w, c, r.z1, PAVE, base); m.flat(a, cz - w, c, cz + w, PAVE, G.path); } m.flat(cx - w, r.z0, cx + w, r.z1, PAVE, G.path);
-      } else if (b.use === 'homes' && p.city.id === HOME_CITY && b.i === p.centre.i && b.j === p.centre.j) { const h = HOME_PLOT; m.flat(r.x0, r.z0, r.x1, h.z0, PAVE, base); m.flat(r.x0, h.z0, h.x0, r.z1, PAVE, base); m.flat(h.x1, h.z0, r.x1, r.z1, PAVE, base); m.flat(h.x0, h.z0, h.x1, h.z1, -0.03, G.grass); m.flat(h.x0, h.z1, h.x1, r.z1, PAVE, G.pavement); } else m.flat(r.x0, r.z0, r.x1, r.z1, PAVE, base);
+      } else if (p.isHome(b)) { const h = HOME_PLOT; m.flat(r.x0, r.z0, r.x1, h.z0, PAVE, base); m.flat(r.x0, h.z0, h.x0, r.z1, PAVE, base); m.flat(h.x1, h.z0, r.x1, r.z1, PAVE, base); m.flat(h.x0, h.z0, h.x1, h.z1, -0.03, G.grass); m.flat(h.x0, h.z1, h.x1, r.z1, PAVE, G.pavement); } else m.flat(r.x0, r.z0, r.x1, r.z1, PAVE, base);
     }
     for (const s of sidesOf(p, b)) {
       if (!s.open || (b.use === 'river' && s.front % 2 === 0)) continue;

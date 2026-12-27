@@ -1,5 +1,5 @@
 import { GAMES, isGame, ASK_RANGE, DOINGS, LOW_MOOD, OBJECTS, PAIRS, REACH, VERBS, doing, footprint, itemById, reach, recipeById, setOf, roomAt, spotPrint, type PairId } from '@s2t/shared';
-import { FRONT_DOOR } from '@s2t/shared/city';
+import { CITY_IDS, FRONT_DOOR, cityName } from '@s2t/shared/city';
 import { get, set, tell, type Panel, unlock } from '../store';
 import { aiming, placed } from '../house/Things';
 import { ask, askLabel, wish } from '../net/session';
@@ -93,7 +93,7 @@ export function look(): Focus | null {
     if (choices.length) found.push({ far, focus: { key: o.id, name: o.name, choices } });
   }
   const door = Math.hypot(FRONT_DOOR.x - me.x, FRONT_DOOR.z - me.z); // the way out into the city, and up to the terrace
-  if (live.room === 'entry' && door < 2.4 && !live.seat.me && Math.cos(me.look) > 0.55) found.push({ far: Math.max(0.4, door - 0.4), focus: { key: 'front_door', name: 'The front door', choices: [{ label: 'Go out into the city', run: () => wish('go_out', { roof: false }) }, { label: 'Up to the roof', run: () => wish('go_out', { roof: true }) }] } });
+  if (live.room === 'entry' && door < 2.4 && !live.seat.me && Math.cos(me.look) > 0.55) found.push({ far: Math.max(0.4, door - 0.4), focus: { key: 'front_door', name: 'The front door', choices: [{ label: 'Go out into the city', run: panel('cities') }, ...CITY_IDS.map((city) => ({ label: cityName(city), run: () => wish('go_out', { city, roof: false }) })), { label: 'Our garage', run: () => wish('go_out', { roof: false, garage: true }) }, { label: 'Up to the roof', run: () => wish('go_out', { roof: true }) }] } });
   const best = found.sort((a, b) => a.far - b.far)[0]?.focus ?? null;
   if (aiming.item && !best?.choices.some((c) => c.label === 'Put it away')) {
     const { spot, why, item: big } = aiming, wall = big.stands === 'wall';

@@ -2,6 +2,7 @@ import { bus, coach, truck } from './big';
 import { dummy, grille, handle, headlamp, Hull, inside, mirror, plate, roundLamp, taillamp, wheel, type Car, type Detail } from './cars';
 import { jet } from './jet';
 import { auto, bicycle, scooter } from './small';
+import { cruiser, motorbike } from './motor';
 import { GLOW, mix, PART, Shape, type Look, type V3 } from './shape';
 import type { Word } from '../words';
 import { CHROME, GLOSS, HEAD, PAINT, painted, PLASTIC, RUBBER, STEEL, TAIL, WORDING } from './stuff';
@@ -243,5 +244,5 @@ const cab = (d: Detail) => sedan(d, { car: { ...SEDAN, paint: WHITE }, body: WHI
 const police = (d: Detail) => suv(d, { car: { ...SUV, paint: WHITE }, body: WHITE, more: (k, h) => { band(k, h, 0.95, -0.98, 0.6, 0.72, painted('#1b3f94'), d); band(k, h, 0.95, -0.98, 0.735, 0.76, painted('#c0282d'), d); if (d < 2) beacon(k, 0.1, 1.68, 1.05); if (!d) { lettering(k, h, 0.8, 0.12, 0.78, 0.94, 'police'); lettering(k, h, -0.16, -0.78, 0.79, 0.92, 'call'); } } });
 const ambulance = (d: Detail) => van(d, { car: AMBULANCE, body: WHITE, more: (k, h) => { band(k, h, 1.16, -1.02, 0.66, 0.76, painted('#c0262c'), d); band(k, h, 1.16, -1.02, 0.6, 0.635, painted('#1f5fae'), d); if (d < 2) beacon(k, 0.86, 2.13, 1.15); if (!d) lettering(k, h, 0.45, -0.75, 0.79, 0.99, 'ambulance'); } });
 
-export const MODELS: Partial<Record<string, (d: Detail) => Model>> = { sedan: (d) => sedan(d), hatch, suv: (d) => suv(d), taxi, cab, police, van: (d) => van(d), ambulance, bus, coach, truck, auto, scooter, bicycle, jet };
+export const MODELS: Partial<Record<string, (d: Detail) => Model>> = { sedan: (d) => sedan(d), hatch, suv: (d) => suv(d), taxi, cab, police, van: (d) => van(d), ambulance, bus, coach, truck, auto, scooter, bicycle, jet, motorbike, cruiser };
 export type { V3 };

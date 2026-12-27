@@ -49,8 +49,8 @@ describe.each(IDS)('%s', (id) => {
     for (const s of a.slice(0, n)) { const t = then.get(s.id); if (!t || s.fixed) continue; seen++; expect(Math.hypot(t.x - s.x, t.z - s.z), String(s.id)).toBeLessThan(0.42); } expect(seen).toBeGreaterThan(5);
   });
   it('has animals about, and none of them in a wall', () => { const out = Array.from({ length: 200 }, beast), at = { x: 60, z: 60 }, n = beastsNear(p, 9000, 10, at, 200, out), walls = solidsNear(p, at, 210); expect(n).toBeGreaterThan(8); for (const o of out.slice(0, n)) if (o.y < 1 && o.kind !== 'pigeon') expect(hits(walls, o.x, o.z, 0, 0.02), `${o.kind} ${o.id}`).toBeUndefined(); });
-  it('sells ten flats that one can stand, sit and sleep in', () => {
-    const flats = flatsIn(id); expect(flats.length).toBe(10); expect(new Set(flats.map((f) => f.id)).size).toBe(10);
+  it('has ten flats and two beside our house that one can stand, sit and sleep in', () => {
+    const flats = flatsIn(id); expect(flats.length).toBe(12); expect(new Set(flats.map((f) => f.id)).size).toBe(12); expect(flats.filter((f) => f.beside && f.rent).length).toBe(2);
     for (const f of flats) { const walls = solidsNear(p, f.door, 40), s = flatSpots(f), l = onFlat(f, s.lift); expect(hits(walls, l.x, l.z, f.y, 0.22), `${f.id} lift`).toBeUndefined(); expect(floorUnder(p, l, f.y, [f])).toBe(f.y); expect(f.price).toBeGreaterThan(500); const street = standNear(p, { x: f.door.x + Math.sin(f.door.yaw) * 1.2, z: f.door.z + Math.cos(f.door.yaw) * 1.2 }, 0, f.door.yaw); expect(hits(walls, street.x, street.z, 0, 0.22), `${f.id} street`).toBeUndefined(); }
   });
   it('can be crossed by cab, and nobody is set down in a wall or on the road', () => {

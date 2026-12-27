@@ -48,6 +48,12 @@ Every row belongs to one home, except the profile of a person.
 | `pets` | The pet, its needs and what it has learned |
 | `flats` | Homes the two have bought in a city, by whom and for how much. A flat can be bought once per home |
 | `tickets` | Tickets for a plane or a coach, whose they are and when they were used |
+| `bank_accounts`, `deposits` | Who has an account, and each fixed deposit or share of a fund. The prices of the funds follow from a secret number in `private.market`, which no player can read |
+| `vehicles` | Bikes and cars, whose they are and where they stand |
+| `rentals`, `applications` | Flats that are rented and until when, and letters to the owners next door |
+| `jobs`, `shifts` | Who may do which work, and every shift with its pay |
+| `task_progress` | How far the optional tasks have come |
+| `notices` | The news on the phone |
 | `garments`, `looks` | Clothes designed in the closet, and what each person wears |
 
 ## Rules the database keeps by itself

@@ -12,6 +12,7 @@ export * from './net/move';
 export * from './avatars';
 export * from './life/economy';
 export * from './life/health';
+export * from './life/bank';
 export * from './objects/types';
 export * from './objects/doings';
 export * from './objects/objects';

@@ -109,6 +109,13 @@ Budgets on Medium, all together: 90 draw calls and 220,000 triangles with 90 peo
 Wishes: `go_out`, `go_in`, `roam` (moving), `order` (coffee, meal, treatment, cinema), `buy` with a shop, `buy_flat`, `ticket`, `check_in`, `board`, `ride`, `hop_off`, `photo_together`.
 Migration `009_city.sql`: where someone is outside, flats, tickets. Same policies as every other table.
 
+## Means: money, vehicles, work and homes
+Data: `packages/shared/src/city/own.ts` (vehicles), `jobs.ts`, `tasks.ts`, `packages/shared/src/life/bank.ts`. Server: `means.ts` (everything with coins), `garage.ts` (driving), `work.ts` (shifts). Screens: `apps/web/src/city/Means.tsx`. Migration `010_means.sql`.
+- What somebody does is noted once as a deed (`visit`, `order`, `drive`, `fix`, …). Tasks only listen to deeds, so a new task is a line of data.
+- Whoever drives reckons their own vehicle and sends where it is. The server holds it to the model's top speed and tells the other.
+- A lent vehicle goes back when the shift ends.
+- Money put away can be taken out at any moment. A deposit taken out early gives back what was put in, without interest.
+
 ## Rules the server keeps
 - A treat is paid when the other says yes, and only if both still stand in that shop with their hands free.
 - A ride is paid once, by whoever called it, when it sets off, also when somebody skips it at that moment. A ticket is used at the same point. If it cannot be paid, everybody gets out where they got in.

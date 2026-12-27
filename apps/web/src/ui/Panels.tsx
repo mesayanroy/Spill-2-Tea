@@ -1,7 +1,7 @@
 import { CARD_MAX, COATS, ITEMS, ITEM_KINDS, PANTRY, STOVE, LEVELS_OF_TRUST, MAX_RULES, JOBS, LEVELS, itemById, type ItemKind, type PetKind, type Reaction, type TaskView } from '@s2t/shared';
-import { useState } from 'react';
+import { Suspense, lazy, useState } from 'react';
 import { isGuest } from '../net/account';
-import { leaveAndSignOut, leaveHouse, wish } from '../net/session';
+import { leaveAndSignOut, leaveHouse, moveOut, wish } from '../net/session';
 import { set, tell, useStore } from '../store';
 import { live } from '../world';
 import { tap } from '../player/touch';
@@ -10,6 +10,7 @@ import { Remote, Volume } from './Remote';
 import { Closet } from './Closet';
 import { Sheet, close } from './Sheet';
 
+const Phone = lazy(() => import('../city/Phone').then((m) => ({ default: m.Phone }))), Cities = lazy(() => import('../city/Means').then((m) => ({ default: m.Cities }))), PilotExam = lazy(() => import('../city/Means').then((m) => ({ default: m.PilotExam })));
 export function Panels() {
   const { panel } = useStore();
   if (panel === 'shop') return <Shop />;
@@ -29,6 +30,9 @@ export function Panels() {
   if (panel === 'map') return <Plan />;
   if (panel === 'leave') return <Leave />;
   if (panel === 'remote') return <Remote />;
+  if (panel === 'phone') return <Suspense fallback={null}><Phone /></Suspense>;
+  if (panel === 'cities') return <Suspense fallback={null}><Cities /></Suspense>;
+  if (panel === 'exam') return <Suspense fallback={null}><PilotExam /></Suspense>;
   return null;
 }
 
@@ -150,13 +154,21 @@ function Wrap() {
 }
 
 /** L: out of the front door. */
-function Leave() {
-  const partner = useStore((s) => s.partner);
+function Leave() { return <Sheet title="Leave the house?"><Leaving onStay={close} /></Sheet>; }
+/** A break keeps everything. Leaving the room is for good once both have done it. */
+export function Leaving({ onStay }: { onStay?: () => void }) {
+  const { partner, life } = useStore(), [sure, setSure] = useState(false), last = !!life?.alone, name = partner?.name ?? 'your partner';
+  if (sure) return (
+    <div className="leaving">
+      {last ? <p><b>This ends the home.</b> {partner ? `${name} has left the room already, so` : 'Nobody else lives here yet, so'} once you go, everything in it is gone for good: coins, savings, vehicles, homes, notes and hearts. You would have to create a new room.</p> : <p>You leave the room, and {name} stays. You can come back as long as {name} is still in it. If {name} leaves too, the home ends and everything in it is lost.</p>}
+      <div className="choices"><button className={last ? 'danger' : 'primary'} onClick={() => void moveOut()}>{last ? 'End our home' : 'Leave the room'}</button><button onClick={() => { setSure(false); }}>Not now</button></div>
+    </div>
+  );
   return (
-    <Sheet title="Leave the house?">
-      <p>Everything stays as it is. {partner ? `${partner.name} will see you asleep in bed` : 'You will be asleep in bed'} until you come back.</p>
-      <div className="choices"><button className="primary" onClick={() => void leaveHouse()}>Leave</button><button onClick={close}>Stay</button></div>
-    </Sheet>
+    <div className="leaving">
+      <p>Take a break and everything stays as it is. {partner ? `${name} will see you asleep` : 'You will be asleep'} until you come back. Closing this page does the same.</p>
+      <div className="choices"><button className="primary" onClick={() => void leaveHouse()}>Take a break</button><button onClick={() => { setSure(true); }}>{last ? 'End our home' : 'Leave the room'}</button>{onStay && <button onClick={onStay}>Stay</button>}</div>
+    </div>
   );
 }
 

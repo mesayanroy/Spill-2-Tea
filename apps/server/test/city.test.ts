@@ -109,7 +109,7 @@ describe('shops, flats and the bank', () => {
     const { a, b } = await couple(20_000), f = flatsIn('kolkata')[0]!, other = flatsIn('kolkata')[1]!; await out(a, b);
     await a.refused(() => { a.send('buy_flat', { flat: f.id, key: key() }); }, 'too_far');
     a.stand('kolkata', f.door.x + Math.sin(f.door.yaw), f.door.z + Math.cos(f.door.yaw)); const had = a.life.coins;
-    a.send('buy_flat', { flat: f.id, key: key() }); await until(() => a.life.flats.some((x) => x.flat === f.id && x.mine), 'the key'); await until(() => b.life.flats.some((x) => x.flat === f.id && !x.mine), 'the other key'); expect(a.life.coins).toBe(had - f.price);
+    a.send('buy_flat', { flat: f.id, key: key() }); await until(() => a.life.flats.some((x) => x.flat === f.id && x.mine), 'the key'); await until(() => b.life.flats.some((x) => x.flat === f.id && !x.mine), 'the other key'); expect(a.life.ledger.some((l) => l.amount === -f.price)).toBe(true); expect(a.life.coins, 'with what the task for it pays').toBe(had - f.price + 1000);
     await a.refused(() => { a.send('buy_flat', { flat: f.id, key: key() }); }, 'own_flat');
     a.send('lift', { flat: f.id, up: true }); await until(() => a.me.cy === f.y, 'the top floor');
     const bed = onFlat(f, flatSpots(f).bed[0]!); a.stand('kolkata', bed.x, bed.z, f.y); a.send('rest', { x: bed.x, y: f.y + 0.56, z: bed.z, yaw: bed.yaw, pose: 'lie' }); await until(() => a.me.spot === 'rest:lie', 'lying down');
@@ -140,7 +140,7 @@ describe('on the way', () => {
     const { a } = await couple(); await out(a);
     const cars = Array.from({ length: 900 }, newCar), stands = () => { const now = Date.now(), k = trafficNear(KOLKATA, now / 1000, 12, { x: 96, z: 60 }, 700, cars); return cars.slice(0, k).find((c) => c.kind === 'bus' && c.standing && c.wait > 1.5) ?? null; }, bus = { ...(await until(stands, 'a bus', 25_000)) };
     const same = busAt(KOLKATA, bus.id, Date.now() / 1000)!; expect(Math.hypot(same.x - bus.x, same.z - bus.z)).toBeLessThan(0.5);
-    a.stand('kolkata', bus.x + 3, bus.z); const had = a.life.coins; a.send('hop_in', { ride: `bus:${bus.id}` }); await until(() => rideOf(a.me.ride)?.bus === bus.id, 'a seat'); await until(() => a.life.coins === had - FARE.bus, 'the ticket');
+    a.stand('kolkata', bus.x + 3, bus.z); a.send('hop_in', { ride: `bus:${bus.id}` }); await until(() => rideOf(a.me.ride)?.bus === bus.id, 'a seat'); await until(() => a.life.ledger.some((l) => l.amount === -FARE.bus), 'the ticket');
     await until(() => !busAt(KOLKATA, bus.id, Date.now() / 1000)!.standing, 'driving on', 32_000); await a.refused(() => { a.send('hop_off', { skip: false }); }, 'bus_moving');
     await until(() => busAt(KOLKATA, bus.id, Date.now() / 1000)!.standing, 'the next stop', 32_000); a.send('hop_off', { skip: false }); await until(() => !a.me.ride, 'getting out'); const b = busAt(KOLKATA, bus.id, Date.now() / 1000)!; expect(Math.hypot(a.me.cx - b.x, a.me.cz - b.z)).toBeLessThan(12);
   }, 100_000);

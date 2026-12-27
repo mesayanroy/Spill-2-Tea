@@ -28,7 +28,7 @@ export class Flight {
     if (streets) {
       const on = view.paint > 500; streets.group.visible = on;
       if (on) { const k = (this.p - 0.68) / 0.2, a = -0.62, away = (k - 0.42) * 900; Object.assign(jet, { x: -120 + Math.sin(a) * away, y: 118 + k * 60, z: -330 + Math.cos(a) * -away * 0.35, yaw: Math.atan2(Math.sin(a), -Math.cos(a) * 0.35), pitch: 0.1, roll: 0 });
-        streets.update(city.plan, { now: clock, hour: this.sun, rain: 0, night: city.light.now.night, at: camera.position, camera, dt, walkers: [], ours: k > -0.2 && k < 1.3 ? [jet] : [], seats: [], hide: -1 }); }
+        streets.update(city.plan, { now: clock, hour: this.sun, rain: 0, night: city.light.now.night, at: camera.position, camera, dt, walkers: [], me: { x: 0, y: 99, z: 0, yaw: 0, driving: false }, ours: k > -0.2 && k < 1.3 ? [jet] : [], seats: [], hide: -1 }); }
     }
     renderer.info.reset(); city.update(camera, this.sun, 0, 0, now / 1000); renderer.render(city.scene, camera); this.frames++;
   };

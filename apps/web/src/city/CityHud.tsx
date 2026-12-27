@@ -1,4 +1,4 @@
-import { CITIES, COACH_SECONDS, FLIGHT, isCity, placeKind, rideOf } from '@s2t/shared/city';
+import { CITIES, COACH_SECONDS, FLIGHT, OUT_JOBS, PILOT_ACTS, isCity, ownRide, placeKind, rideOf } from '@s2t/shared/city';
 import { useEffect, useRef, useState } from 'react';
 import { stopAll, wish } from '../net/session';
 import { drag } from '../player/touch';
@@ -8,7 +8,9 @@ import { Touch } from '../ui/Touch';
 import { live, serverNow } from '../world';
 import { shoot, shutter } from './camera';
 import { CityPanels } from './CityPanels';
-import { cityOf } from './focus';
+import { actNow, cityOf } from './focus';
+import { shiftNow } from './Means';
+import { modelNow, pace } from './own';
 import { cabGoal, follow, metres, way } from './guide';
 import { Meeting } from './Meeting';
 import { RIDING, VIEWS } from './view';
@@ -26,13 +28,13 @@ export function CityHud({ world }: { world: World }) {
       <Curtain />
       {s.view === 'eyes' && <div className="dot" />}
       {phone && <Viewfinder world={world} />}
-      {s.view === 'sky' && <Above world={world} />}
+      {s.view === 'sky' && !ownRide(s.ride) && <Above world={world} />}
       {!phone && !s.touch && !s.chatOpen && s.cityReady && <Views />}
       {!phone && <Touch />}
-      {!s.touch && plain && <Looking />}
+      {!s.touch && (plain || s.ride) && !phone && !(s.ride && s.shift.includes('"acts"')) && <Looking />}
       {!phone && <Life />}
       <Asking /><Meeting />
-      {!phone && <Way />}{!phone && <Journey world={world} />}
+      {!phone && <Way />}{!phone && <Journey world={world} />}{!phone && <AtWork />}{!phone && <Dash />}
       <Note /><Ring /><CityPanels />
       {plain && name && <div key={name} className="roomname">{name}<small>{line}</small></div>}
       {!phone && <div className="status">
@@ -42,7 +44,7 @@ export function CityHud({ world }: { world: World }) {
       </div>}
       {!s.touch && plain && !s.locked && !s.chatOpen && !s.panel && s.cityReady && <p className="hint">Click to look around</p>}
       {s.help && !s.panel && !s.touch && plain && <dl className="help" aria-label="Commands">
-        <dt>P</dt><dd>phone: pictures, cabs, tickets</dd><dt>M</dt><dd>map of the city</dd><dt>G</dt><dd>my eyes, behind me, from above</dd><dt>L</dt><dd>go home</dd>
+        <dt>P</dt><dd>phone: cabs, bank, tasks, jobs</dd><dt>M</dt><dd>map of the city</dd><dt>G</dt><dd>my eyes, behind me, from above</dd><dt>L</dt><dd>go home</dd>
         <dt>W A S D</dt><dd>walk</dd><dt>Shift</dt><dd>hurry</dd><dt>Space</dt><dd>jump, with W run</dd><dt>E</dt><dd>use, hold for more</dd><dt>Q</dt><dd>your partner</dd><dt>X</dt><dd>stop, get up</dd><dt>T</dt><dd>chat</dd><dt>V</dt><dd>voice chat, mute</dd><dt>H</dt><dd>hide this card</dd>
       </dl>}
       {!phone && <Chat />}
@@ -76,6 +78,23 @@ function Journey({ world }: { world: World }) {
   }
   if (!head) return null;
   return <div className="journey" data-testid="journey"><p><b>{head}</b><span>{line}</span></p>{part >= 0 && <i><u style={{ width: `${part * 100}%` }} /></i>}{r && !get().panel && <div className="choices"><button onClick={() => { set({ view: view === 'sky' ? 'eyes' : 'sky' }); }}>{view === 'sky' ? 'From my seat' : 'From outside'}{!touch && <> <kbd>G</kbd></>}</button>{skip && <button onClick={() => { wish('hop_off', { skip: true }); }}>{skip}</button>}</div>}</div>;
+}
+/** The dial, and which key does what at the wheel. */
+function Dash() {
+  const { ride, touch, panel } = useStore(), own = ownRide(ride), dial = useRef<HTMLElement>(null), bar = useRef<HTMLElement>(null); useStore((s) => s.fleet);
+  useEffect(() => { if (!own) return; let id = 0; const go = () => { const v = pace(), m = modelNow(own.id); if (dial.current) dial.current.textContent = String(v); if (bar.current && m) bar.current.style.width = `${Math.min(100, (v / (m.top * 3.6)) * 100)}%`; id = requestAnimationFrame(go); }; go(); return () => { cancelAnimationFrame(id); }; }, [own?.id]);
+  if (!own || panel) return null; const m = modelNow(own.id);
+  return <div className="dash" data-testid="dash"><p><b ref={dial}>0</b> km/h</p><i><u ref={bar} /></i><small>{m?.name}{!touch && !own.seat && <> <kbd>W A S D</kbd> drive <kbd>Space</kbd> brake</>}{touch && !own.seat && '. The left thumb drives'}</small></div>;
+}
+/** The shift I am on: where to next, and what a pilot has to do. */
+function AtWork() {
+  const { shift, touch, panel, zone, partner, theirShift } = useStore(), s = shiftNow(shift), stop = s?.stops[s.i], [act, setAct] = useState<ReturnType<typeof actNow>>(null);
+  useEffect(() => { if (stop) set({ goal: { x: stop.x, z: stop.z, name: stop.name } }); return () => { if (stop && get().goal?.name === stop.name) set({ goal: null }); }; }, [s?.id, s?.i, zone]);
+  useEffect(() => { if (!s) { setAct(null); return; } const t = setInterval(() => { setAct((was) => { const n = actNow(); return n?.n === was?.n ? was : n; }); }, 150); return () => { clearInterval(t); }; }, [shift]);
+  if (panel) return null; const theirs = shiftNow(theirShift);
+  if (!s) return theirs && partner && !get().trip && !get().ride ? <div className="journey" data-testid="theirwork"><p><b>{partner.name} is at work</b><span>{OUT_JOBS[theirs.job].name}</span></p></div> : null;
+  if (s.acts) return <div className="captain" data-testid="captain">{act ? <button className="primary" onClick={() => { wish('pilot_act', { n: act.n }); }}>{act.label}{!touch && <> <kbd>E</kbd></>}</button> : <p>You are the captain</p>}<small>{s.acts.length} of {PILOT_ACTS.length} done in time</small></div>;
+  return <div className="journey work" data-testid="atwork"><p><b>{OUT_JOBS[s.job].name}, stop {Math.min(s.i + 1, s.stops.length)} of {s.stops.length}</b><span>{s.pay} coins</span></p>{stop && <p><span>{stop.name}: {stop.line.toLowerCase()}</span></p>}<i><u style={{ width: `${(s.i / Math.max(1, s.stops.length)) * 100}%` }} /></i><div className="choices"><button onClick={() => { wish('end_shift', {}); }}>End the shift</button>{stop && <button onClick={() => { set({ goal: { x: stop.x, z: stop.z, name: stop.name } }); }}>Show the way</button>}</div></div>;
 }
 /** What is said while the eyes are closed on a long road. */
 function Card() { const trip = useStore((s) => s.trip), t = trip ? live.trip : null; return t?.kind === 'coach' ? <p>{cityOf(t.city)} to {t.name}<small>An hour of bends, tea at a stall, and a river far below</small></p> : null; }

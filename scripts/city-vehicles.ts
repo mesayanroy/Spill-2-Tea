@@ -43,7 +43,7 @@ function lighter(b: Baked, faces: number, error: number): Baked {
   return { ...b, index };
 }
 /** Faces from close by, across the street and far away. */
-const FACES: Record<string, [number, number, number?]> = { jet: [9000, 2600, 620], bus: [5200, 1700, 420], coach: [5200, 1700, 420], truck: [4600, 1500], auto: [3800, 1200], scooter: [2600, 800], bicycle: [2200, 700] };
+const FACES: Record<string, [number, number, number?]> = { jet: [9000, 2600, 620], bus: [5200, 1700, 420], coach: [5200, 1700, 420], truck: [4600, 1500], auto: [3800, 1200], scooter: [2600, 800], bicycle: [2200, 700], motorbike: [4200, 1100], cruiser: [4600, 1200] };
 for (const [kind, make] of Object.entries(MODELS)) {
   if (!make || process.env.CABINS || (only && !only.includes(kind))) continue;
   const t = Date.now(), says: string[] = [], levels: { body: Part; glass: Part | null }[] = [];

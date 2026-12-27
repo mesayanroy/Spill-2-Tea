@@ -70,4 +70,4 @@ The skeleton, walk, run and eating clips are used as they are. The body is round
 
 ## Made in code
 
-Terrazzo and lime-wash textures, walls, doors, windows, curtains, railings, lamps, all furniture, dishes, gifts, tools, gym machines, mirrors, stairs, blankets, the television programmes, the vehicles and their cabins (`city/vehicles.bin`, `city/cabins.bin`), the dogs, cats, cows and birds of the city (`city/animals.bin`), every sound and all music, and the icon.
+Terrazzo and lime-wash textures, walls, doors, windows, curtains, railings, lamps, all furniture, dishes, gifts, tools, gym machines, mirrors, stairs, blankets, the television programmes, the vehicles and their cabins (`city/vehicles.bin`, `city/cabins.bin`), the dogs, cats, cows and birds of the city (`city/animals.bin`), the pictures of cities and vehicles in the menus (`city/cards/*.webp`, taken in the game itself), every sound and all music, and the icon.

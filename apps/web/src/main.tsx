@@ -12,7 +12,7 @@ import { door } from './scene/Warmup';
 import { bands, gameBand, steps } from './sound/Sounds';
 import { audio } from './sound/out';
 import { way } from './net/voice';
-import { wish } from './net/session';
+import { debugRoom, wish } from './net/session';
 import { guide } from './player/guide';
 
 const Shot = lazy(() => import('./dev/Shot')), PoseLab = lazy(() => import('./dev/PoseLab')), PetLab = lazy(async () => ({ default: (await import('./dev/PetLab')).PetLab }));
@@ -23,7 +23,7 @@ const LifeLab = lazy(async () => ({ default: (await import('./dev/LifeLab')).Lif
 if (new URLSearchParams(location.search).has('debug')) {
   Object.assign(window, {
     s2t: {
-      live, store: useStore, sound: { steps, bands, gameBand, state: () => audio()?.state ?? 'none' }, way, guide, wish, info: () => renderInfo.current, rooms: ROOM_IDS, stage: () => door.stage,
+      live, store: useStore, sound: { steps, bands, gameBand, state: () => audio()?.state ?? 'none' }, way, guide, wish, seen: () => { const p = [...(debugRoom()?.state.players.values() ?? [])]; return p.map((q) => ({ x: q.cx, y: q.cy, z: q.cz, zone: q.zone, ride: q.ride })); }, info: () => renderInfo.current, rooms: ROOM_IDS, stage: () => door.stage,
       /** An hour of the day and rain from 0 to 1, on this screen only. Null gives them back to the house. */
       sky: (hour: number | null, rain: number | null = null) => { Object.assign(live.forced, { hour, rain }); },
       goTo: (to: RoomId) => { live.route = walkRoute(live.room ?? 'entry', to); return live.route.length; },

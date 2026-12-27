@@ -4,7 +4,7 @@ import { read, type Pack } from './pack';
 import { Eye, ownNumbers, Patches, Pool } from './pool';
 import { DIGIT } from './words';
 
-export type VehicleKind = 'hatch' | 'sedan' | 'suv' | 'taxi' | 'cab' | 'auto' | 'van' | 'bus' | 'coach' | 'truck' | 'scooter' | 'bicycle' | 'ambulance' | 'police' | 'jet';
+export type VehicleKind = 'hatch' | 'sedan' | 'suv' | 'taxi' | 'cab' | 'auto' | 'van' | 'bus' | 'coach' | 'truck' | 'scooter' | 'bicycle' | 'ambulance' | 'police' | 'jet' | 'motorbike' | 'cruiser';
 export type Vehicle = {
   kind: VehicleKind; /** The paint, 0xRRGGBB. */ colour: number; x: number; y: number; z: number; yaw: number; pitch: number; roll: number;
   /** Metres travelled, turns the wheels. */ run: number; /** Radians, to the left when positive. Beyond 0.12 the indicator flashes. */ steer: number; braking: boolean;
@@ -38,6 +38,8 @@ export const VEHICLES: Record<VehicleKind, { length: number; width: number; heig
   ambulance: { length: 4.95, width: 1.88, height: 2.32, wheelbase: 2.95, seats: [[-0.36, 0.5, 0.7], [0.36, 0.35, 0.7]] },
   police: { length: 4.3, width: 1.8, height: 1.82, wheelbase: 2.62, seats: [[-0.36, 0.36, 0.06], [0.36, 0.17, 0.06], [0.38, 0.18, -0.76], [-0.38, 0.18, -0.76]] },
   jet: { length: 37, width: 34, height: 11.55, wheelbase: 13, seats: [[-0.5, 3.6, 15.4], ...rows(3.42, 10.78, 0.82, 14, [1.47, 1.0, 0.53])] },
+  motorbike: { length: 2.0, width: 0.72, height: 1.2, wheelbase: 1.36, seats: [[0, 0.36, -0.22], [0, 0.4, -0.62]] },
+  cruiser: { length: 2.3, width: 0.86, height: 1.26, wheelbase: 1.56, seats: [[0, 0.27, -0.24], [0, 0.32, -0.62]] },
 };
 const KINDS = Object.keys(VEHICLES) as VehicleKind[];
 
@@ -183,6 +185,7 @@ export class Vehicles {
   private readonly eye = new Eye();
   private readonly mats: THREE.Material[] = [];
   private readonly cabins = new Map<VehicleKind, THREE.Group>(); private insides: Promise<Pack<AboutCabins>> | null = null;
+  private readonly paints = new Map<VehicleKind, { value: THREE.Color }>();
   private gone = false;
 
   constructor(private readonly base = '/city') {
@@ -248,14 +251,15 @@ export class Vehicles {
    * What a passenger sees of the vehicle they sit in, inside and out, at the same place and turned the same way as the vehicle.
    * Whoever shows it leaves the vehicle itself out of the list. The same group comes back every time. It fills as soon as its file is here.
    */
-  cabin(kind: VehicleKind): THREE.Group {
+  cabin(kind: VehicleKind, colour = 0xe9e7e1): THREE.Group {
+    const paint = this.paints.get(kind) ?? { value: new THREE.Color() }; this.paints.set(kind, paint); paint.value.setHex(colour);
     const had = this.cabins.get(kind); if (had) return had;
     const group = new THREE.Group(), light = ROOMS[kind]; group.name = `cabin of ${kind}`; this.cabins.set(kind, group);
     if (light === undefined) return group;
     this.insides ??= read<AboutCabins>(`${this.base}/cabins.bin`);
     Promise.all([this.insides, this.ready]).then(([pack]) => {
       const about = pack.about[kind]; if (this.gone || !about) return;
-      const inside: Inside = { room: { value: light }, which: { value: KINDS.indexOf(kind) }, paint: { value: new THREE.Color('#e9e7e1') } };
+      const inside: Inside = { room: { value: light }, which: { value: KINDS.indexOf(kind) }, paint };
       for (const [part, look] of [[about.body, 'alone'], [about.glass, 'clear']] as const) {
         if (!part) continue;
         const m = material(this.shared, { value: null }, look, inside), mesh = new THREE.Mesh(shape(pack, part), m);

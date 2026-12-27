@@ -95,7 +95,7 @@ export function Start() {
 }
 
 export function Notice() {
-  const { phase, error, homeOf } = useStore();
+  const { phase, error, homeOf, gone } = useStore();
   return (
     <main className="start notice">
       {(phase === 'entering' || phase === 'checking') && <p>Opening the door…</p>}
@@ -103,8 +103,8 @@ export function Notice() {
       {phase === 'replaced' && <><h1>You are home in another window</h1><p>The house is open somewhere else with your key.{isGuest && ' To be your partner on this same computer, open this page in a private window.'}</p><button className="primary" onClick={() => void enter()}>Use this window</button></>}
       {phase === 'left' && (
         <>
-          <h1>You have left the house</h1>
-          <p>Everything stays as it is, and you are asleep in bed until you come back.</p>
+          <h1>{gone === 'room' ? 'You have left the room' : 'You are taking a break'}</h1>
+          <p>{gone === 'room' ? 'Your partner is still in it, so you can come back. If they leave as well, the home ends and everything in it is lost.' : 'Everything stays as it is, and you are asleep in bed until you come back.'}</p>
           <div className="choices"><button className="primary" onClick={() => void enter()}>Go back in</button>{isGuest ? <button onClick={anotherHome}>Open another home</button> : <button onClick={() => void leaveAndSignOut()}>Sign out</button>}</div>
           {isGuest && <p className="quiet">Another home is for a new start, or for a room code from your partner. The key to the home of {homeOf} stays in this browser.</p>}
         </>

@@ -63,7 +63,7 @@ export function auto(d: Detail): Model {
 }
 
 /** A wheel with thin spokes or a pressed disc, seen from both sides. */
-function thin(k: Shape, part: number, y: number, z: number, r: number, t: number, spokes: number, d: Detail, rim: Look) {
+export function thin(k: Shape, part: number, y: number, z: number, r: number, t: number, spokes: number, d: Detail, rim: Look) {
   k.as(part, () => {
     k.both(() => { k.at([0, y, z], [0, 0, 0], () => {
       const n = d === 2 ? 8 : d ? 12 : 24; k.turned([[t * 0.28, r - t * 0.95], [t * 0.5, r - t * 0.45], [0, r]], n, TYRE); if (d < 2) k.turned([[t * 0.3, r - t * 1.35], [t * 0.34, r - t * 0.85]], n, rim, [0, 0, 0]);
@@ -113,7 +113,7 @@ export function scooter(d: Detail): Model {
   return { shape: k, wheels: { at: [[0, r, F + 0.03, r, 1], [0, r, B, r, 0]], bars: [F + 0.06, 0.38] } };
 }
 /** The little plate of a two-wheeler. */
-function small(k: Shape, p: V3, turn: number) { k.at(p, [0.2, turn, 0], () => { k.box(0.2, 0.1, 0.008, [0, 0, 0], WORDING, 0, 'K'); k.quad([-0.05, 0.004, 0.005], [0.05, 0.004, 0.005], [0.05, 0.044, 0.005], [-0.05, 0.044, 0.005], WORDING, { word: 'state' }); }); }
+export function small(k: Shape, p: V3, turn: number) { k.at(p, [0.2, turn, 0], () => { k.box(0.2, 0.1, 0.008, [0, 0, 0], WORDING, 0, 'K'); k.quad([-0.05, 0.004, 0.005], [0.05, 0.004, 0.005], [0.05, 0.044, 0.005], [-0.05, 0.044, 0.005], WORDING, { word: 'state' }); }); }
 
 /** An upright roadster with mudguards, a carrier and a bell. */
 export function bicycle(d: Detail): Model {

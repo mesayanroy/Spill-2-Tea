@@ -56,6 +56,8 @@ class Player {
   async refused(f: () => void, why: string) { const before = this.count('sorry'); f(); await until(() => this.count('sorry') > before, `"${why}"`); expect(this.last('sorry')).toBe(why); }
   /** What this one has, by the database and not by what was sent to the browser. */
   async coins() { return (await raw.sql<{ coins: number }>('select coins from wallets where member_id = $1', [this.id]))[0]!.coins; }
+  /** Coins without what optional tasks have paid, which come on their own. */
+  async bare() { return (await this.coins()) - (await this.paid('task:%')).s; }
   async paid(like: string) { return (await raw.sql<{ n: number; s: number }>('select count(*)::int as n, coalesce(sum(amount), 0)::int as s from ledger where member_id = $1 and key like $2', [this.id, like]))[0]!; }
   walk(dx: number, dz: number, more: Record<string, unknown> = {}) { const b = this.body; this.send('roam', { x: b.cx + dx, y: b.cy, z: b.cz + dz, yaw: 0, look: 0, pitch: 0, speed: 1.3, motion: 'walk', t: Date.now(), n: this.last<{ n: number }>('correct')?.n ?? 0, ...more }); }
   /** The line breaks, without a word. */
@@ -113,9 +115,9 @@ describe('money', () => {
   }, 40_000);
   it('books the same key once, also when it comes five times at once', async () => {
     const { a, b } = await couple(2000), cafe = find('cafe'), florist = find('flowers'), bank = find('bank'), office = find('post'), f = FLATS[0]!; await out(a); await purse(a, 20_000);
-    const five = async (name: string, data: Record<string, unknown>, like: string, price: number) => { const k = key(), had = await a.coins(); for (let i = 0; i < 5; i++) a.send(name, { ...data, key: k }); await wait(350); expect(await a.paid(`${like}:${k}`), name).toEqual({ n: 1, s: -price }); expect(await a.coins(), name).toBe(had - price); };
+    const five = async (name: string, data: Record<string, unknown>, like: string, price: number) => { const k = key(), had = await a.bare(); for (let i = 0; i < 5; i++) a.send(name, { ...data, key: k }); await wait(350); expect(await a.paid(`${like}:${k}`), name).toEqual({ n: 1, s: -price }); expect(await a.bare(), name).toBe(had - price); };
     a.at(cafe); await five('order', { shop: cafe.id, service: 'coffee', treat: false }, 'order', COFFEE.price); a.at(florist); await five('buy', { item: ROSES.id, shop: florist.id }, 'buy', ROSES.price); await until(() => a.life.items.some((i) => i.item === ROSES.id), 'the roses'); expect(a.life.items.filter((i) => i.item === ROSES.id).length).toBe(1);
-    a.at(bank); const hers = await b.coins(); await five('coins_for', { size: 'medium' }, 'present', 50); expect(await b.coins()).toBe(hers + 50); a.at(office); await five('postcard', { text: 'Once' }, 'card', 6); await until(() => [...a.room.state.things.values()].some((t) => t.kind === 'note'), 'the card'); expect([...a.room.state.things.values()].filter((t) => t.kind === 'note').length).toBe(1);
+    a.at(bank); const hers = await b.bare(); await five('coins_for', { size: 'medium' }, 'present', 50); expect(await b.bare()).toBe(hers + 50); a.at(office); await five('postcard', { text: 'Once' }, 'card', 6); await until(() => [...a.room.state.things.values()].some((t) => t.kind === 'note'), 'the card'); expect([...a.room.state.things.values()].filter((t) => t.kind === 'note').length).toBe(1);
     await wait(3000); // no more than forty wishes in five seconds
     await five('ticket', { to: 'dehradun', by: 'flight', two: false }, 'ticket', flightPrice('kolkata', 'dehradun')!); await until(() => a.life.tickets.length, 'the ticket'); expect(a.life.tickets.length).toBe(1); a.stand('kolkata', ...below(f)); await five('buy_flat', { flat: f.id }, 'flat', f.price); await until(() => a.life.flats.length, 'the key'); expect(a.life.flats.length).toBe(1);
   }, 20_000);
@@ -127,7 +129,7 @@ describe('money', () => {
   it('sells one flat to one of the two when both want it at the same moment', async () => {
     const { a, b, home } = await couple(20_000), f = FLATS[0]!; await out(a, b); for (const p of [a, b]) p.stand('kolkata', ...below(f));
     a.send('buy_flat', { flat: f.id, key: key() }); b.send('buy_flat', { flat: f.id, key: key() }); await until(() => a.count('sorry') + b.count('sorry') === 1 && a.life.flats.length && b.life.flats.length, 'one sale'); await wait(100);
-    expect([a.last('sorry'), b.last('sorry')].filter(Boolean)).toEqual(['own_flat']); expect((await a.coins()) + (await b.coins())).toBe(40_000 - f.price); expect((await raw.sql('select 1 from flats where home_id = $1', [home])).length).toBe(1);
+    expect([a.last('sorry'), b.last('sorry')].filter(Boolean)).toEqual(['own_flat']); expect((await a.bare()) + (await b.bare())).toBe(40_000 - f.price); expect((await raw.sql('select 1 from flats where home_id = $1', [home])).length).toBe(1);
   });
   it('sells no flat from afar, from another city, or that does not exist', async () => {
     const { a } = await couple(20_000), f = FLATS[0]!, h = flatsIn('haridwar')[0] ?? flatsIn('dehradun')[0]!; await out(a);

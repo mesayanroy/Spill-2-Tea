@@ -1,7 +1,7 @@
 import type { ItemKind } from '../content/items';
 
 /** Every kind of place one can walk into. `sells` is what of the shop's goods stands on its shelves, `width` how much of a street front it takes. */
-type Kind = { label: string; sells?: readonly ItemKind[]; width: number; /** How it is furnished. */ room: 'shop' | 'cafe' | 'restaurant' | 'stall' | 'care' | 'desk' | 'salon' | 'gym' | 'reading' | 'cinema' | 'hall' | 'hotel'; colour: string; names: readonly string[] };
+type Kind = { label: string; sells?: readonly ItemKind[]; width: number; /** How it is furnished. */ room: 'shop' | 'cafe' | 'restaurant' | 'stall' | 'care' | 'desk' | 'salon' | 'gym' | 'reading' | 'cinema' | 'hall' | 'hotel' | 'showroom'; colour: string; names: readonly string[] };
 export const PLACES = {
   cafe: { label: 'Café', width: 9, room: 'cafe', colour: '#6b4a35', names: ['Café', 'Coffee House', 'Coffee and Books', 'Tea Room'] },
   restaurant: { label: 'Restaurant', width: 10, room: 'restaurant', colour: '#8a3b2c', names: ['Kitchen', 'Dining Room', 'Thali House', 'Biryani House', 'Table'] },
@@ -36,6 +36,8 @@ export const PLACES = {
   school: { label: 'School', width: 16, room: 'hall', colour: '#7a5a2f', names: ['School', 'High School'] },
   temple: { label: 'Temple', width: 14, room: 'hall', colour: '#a5602f', names: ['Temple'] },
   mall: { label: 'Mall', width: 22, room: 'hall', colour: '#3a4a5a', names: ['Mall', 'City Mall'] },
+  cars: { label: 'Car showroom', width: 26, room: 'showroom', colour: '#22394a', names: ['Motors', 'Car House', 'Auto World'] },
+  bikes: { label: 'Bike showroom', width: 20, room: 'showroom', colour: '#7a2f22', names: ['Bikes', 'Two Wheels', 'Bike House'] },
   station: { label: 'Coach station', width: 18, room: 'desk', colour: '#3f5a4a', names: ['Coach Station'] },
 } as const satisfies Record<string, Kind>;
 export type PlaceKind = keyof typeof PLACES;
@@ -50,6 +52,7 @@ export const DECK: readonly PlaceKind[] = [
 /** Places that have a block to themselves, and roughly where from the middle of the map. */
 export const CAMPUSES: readonly { kind: PlaceKind; x: number; z: number }[] = [
   { kind: 'temple', x: -130, z: -90 }, { kind: 'hospital', x: 330, z: 80 }, { kind: 'school', x: -200, z: 160 }, { kind: 'mall', x: 330, z: 330 }, { kind: 'station', x: 190, z: -330 },
+  { kind: 'bank', x: 165, z: -8 }, { kind: 'cars', x: 165, z: -95 }, { kind: 'bikes', x: -120, z: 60 },
 ];
 
 /** Words before the kind of shop: made up, and the same shop always gets the same one. */

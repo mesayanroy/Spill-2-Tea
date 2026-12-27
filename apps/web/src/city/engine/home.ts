@@ -1,10 +1,10 @@
 import { HOUSE_SIZE, ROOM_IDS, ROOM_INFO, WINDOWS, OPEN_ROOMS } from '@s2t/shared';
-import { GATE, ROOF, rolls } from '@s2t/shared/city';
+import { GARAGE, GARAGE_PLACES, GATE, ROOF, rolls } from '@s2t/shared/city';
 import * as THREE from 'three';
 import { gardenShapes } from '../../house/garden';
 import { buildHouse } from '../../house/geometry';
 import { windowShapes } from '../../house/panes';
-import { Build, shade, type Baked, type Colour, type Finish } from './build';
+import { Build, shade, type Baked, type Colour, type Finish, type Glyphs } from './build';
 import type { Layers } from './detail';
 
 const hex = (c: string): Colour => new THREE.Color(c).getHex(), WOOD: Colour = 0x9a6b45, IRON: Colour = 0x2b2d31, CREAM: Colour = 0xefe6d4, LEAF: Colour = 0x4c6b2c, TERRA: Colour = 0xa9573a;
@@ -15,7 +15,7 @@ const leafy = (s: Build, x: number, y: number, z: number, h: number, r: number, 
 const pot = (s: Build, x: number, y: number, z: number, r: number, h: number, roll: () => number, flower?: Colour) => { s.paint(shade(TERRA, 0.85 + 0.3 * roll()), { rough: 0.9 }); s.turned(x, y, z, [[r * 0.7, 0], [r, h * 0.85], [r * 1.08, h * 0.85], [r * 1.08, h], [r * 0.9, h], [0, h * 0.9]], 14); leafy(s, x, y + h * 0.9, z, h * 1.7, r * 1.7, 26, roll, flower); };
 
 /** Our own house as the city sees it: the same walls, windows and garden, and on its roof a terrace with a stair up from the garden. */
-export function homeLayers(): Layers {
+export function homeLayers(glyphs: Glyphs): Layers {
   const s = new Build(), c = new Build(), h = buildHouse(), g = gardenShapes(false), w = windowShapes(), wall: Finish = { rough: 0.93 }, roll = rolls(4242);
   take(s, h.outside, hex('#ecdcc2'), wall); take(s, h.roof, hex('#b98f72'), wall); for (const [id, d] of Object.entries(h.decks)) take(s, d, shade(hex(ROOM_INFO[id as keyof typeof ROOM_INFO].floorTint ?? '#c9a57e'), 0.8), { rough: 0.6 });
   // Rooms behind the windows, with their own colours and their lamps on.
@@ -30,13 +30,36 @@ export function homeLayers(): Layers {
   s.at(GATE.x, 0, GATE.z + 0.15); for (const e of [-1, 1]) { s.paint(hex('#ecdcc2'), wall); s.box(e * (GATE.half + 0.25) - 0.25, 0, -0.35, e * (GATE.half + 0.25) + 0.25, 2.55, 0.05); s.paint(hex('#b98f72'), wall); s.box(e * (GATE.half + 0.25) - 0.31, 2.55, -0.41, e * (GATE.half + 0.25) + 0.31, 2.66, 0.11, ''); s.paint(0xffe6b8, { lamp: 1, rough: 0.4 }); s.ball(e * (GATE.half + 0.25), 2.82, -0.15, 0.15, 18); }
   // Flower beds along the garden wall, and shrubs by the path.
   s.at(0, 0, 0); for (let x = -3.4; x < 47.6; x += 0.62) { if (Math.abs(x - GATE.x) < 2.6) continue; leafy(s, x, -0.03, 24.45 + 0.3 * roll(), 0.42 + 0.3 * roll(), 0.42, 9, roll, [0xd9486a, 0xe8b23a, 0xe8e4ee, 0xb04a9a][Math.floor(roll() * 4)]); } for (const e of [-1, 1]) for (let z = 22.4; z < 24.6; z += 0.7) leafy(s, GATE.x + e * 1.35, -0.03, z, 0.4, 0.3, 10, roll, 0xf0ece0);
-  roofTerrace(s, c, roll);
+  roofTerrace(s, c, roll); garage(s, c, glyphs, roll);
   const solid = s.bake(); bulbs(solid);
   return { solid, clear: c.bake() };
 }
 /** The little lamps on the string light up what stands below them. */
 function bulbs(b: Baked): void {
   const { position: p, surf } = b, d = ROOF.decks[0]!; for (let k = 0; k * 3 < p.length; k++) { const y = p[k * 3 + 1]!; if (y < ROOF.y - 0.2 || y > ROOF.y + 2.6 || surf[k * 4 + 2]! > 60) continue; const x = p[k * 3]!, z = p[k * 3 + 2]!, off = Math.hypot(Math.max(d.x0 - x, 0, x - d.x1), Math.max(13.6 - z, 0, z - d.z1)); surf[k * 4 + 2] = Math.max(surf[k * 4 + 2]!, Math.round(24 * Math.exp(-off * 0.42))); }
+}
+/** Our garage beside the house: room for six cars and four bikes, a bench with tools, and a door that is always up for us. */
+function garage(s: Build, c: Build, g: Glyphs, roll: () => number): void {
+  const G = GARAGE, H = G.high, t = 0.2, wall: Finish = { rough: 0.93 }, inner: Finish = { rough: 0.95, room: 0.5 }, w = G.x1 - G.x0, mid = (G.door.x0 + G.door.x1) / 2, D = 2.95; s.at(0, 0, 0);
+  // Walls, plaster outside and painted half way up inside.
+  s.paint(hex('#ecdcc2'), wall); s.box(G.x0, 0, G.z0, G.x1, H, G.z0 + 0.01, 'n'); for (const [x, e] of [[G.x0, -1], [G.x1, 1]] as const) { s.paint(hex('#ecdcc2'), wall); s.box(Math.min(x, x - e * 0.02), 0, G.z0, Math.max(x, x - e * 0.02), H, G.z1); const u = x - e * t, a = Math.min(u, u + e * 0.02), b = Math.max(u, u + e * 0.02); s.paint(0x5f7f78, inner); s.box(a, 0, G.z0 + t, b, 1.15, G.z1 - t); s.paint(0xf1ebde, inner); s.box(a, 1.15, G.z0 + t, b, H - 0.12, G.z1 - t); }
+  s.paint(hex('#ecdcc2'), wall); s.box(G.x0, 0, G.z0 - 0.0, G.x1, H, G.z0 + 0.06); s.paint(0x5f7f78, inner); s.box(G.x0 + t, 0, G.z0 + t - 0.02, G.x1 - t, 1.15, G.z0 + t); s.paint(0xf1ebde, inner); s.box(G.x0 + t, 1.15, G.z0 + t - 0.02, G.x1 - t, H - 0.12, G.z0 + t);
+  // The front with its wide opening, and a cap of tiles.
+  s.paint(hex('#ecdcc2'), wall); s.box(G.x0, 0, G.z1 - t, G.door.x0, H, G.z1); s.box(G.door.x1, 0, G.z1 - t, G.x1, H, G.z1); s.box(G.door.x0, D, G.z1 - t, G.door.x1, H, G.z1); s.paint(hex('#b98f72'), wall); s.box(G.x0 - 0.12, H, G.z0 - 0.12, G.x1 + 0.12, H + 0.14, G.z1 + 0.14); s.paint(0xc9b79a, { rough: 0.95 }); s.box(G.x0 + 0.1, H + 0.14, G.z0 + 0.1, G.x1 - 0.1, H + 0.16, G.z1 - 0.1); s.paint(hex('#ecdcc2'), wall); for (const [a, b, d, e] of [[G.x0, G.z0, G.x1, G.z0 + 0.16], [G.x0, G.z1 - 0.16, G.x1, G.z1], [G.x0, G.z0, G.x0 + 0.16, G.z1], [G.x1 - 0.16, G.z0, G.x1, G.z1]] as const) s.box(a, H + 0.14, b, d, H + 0.5, e);
+  s.paint(IRON, { rough: 0.5, metal: 0.6 }); for (const x of [G.door.x0, G.door.x1 - 0.07]) s.box(x, 0, G.z1 - t - 0.03, x + 0.07, D, G.z1 - 0.03); s.paint(0x7f9a94, { rough: 0.45, metal: 0.4 }); s.bar([G.door.x0, D - 0.03, G.z1 - t - 0.18], [G.door.x1, D - 0.03, G.z1 - t - 0.18], 0.19, 14); for (let k = 0; k < 3; k++) { s.paint(k % 2 ? 0x8aa69f : 0x7f9a94, { rough: 0.45, metal: 0.4 }); s.box(G.door.x0 + 0.05, D - 0.14 - k * 0.1, G.z1 - 0.12, G.door.x1 - 0.05, D - 0.05 - k * 0.1, G.z1 - 0.09); }
+  // Floor of sealed concrete, with a line around every place and its number.
+  s.paint(0xb7b1a6, { rough: 0.45, room: 0.35 }); s.box(G.x0 + t, -0.02, G.z0 + t, G.x1 - t, 0.012, G.z1, 'dnsew'); s.paint(0xa8a296, { rough: 0.7 }); s.quad([G.door.x0, 0.012, G.z1], [G.door.x1, 0.012, G.z1], [G.door.x1, -0.13, G.z1 + 2.6], [G.door.x0, -0.13, G.z1 + 2.6]);
+  let n = 0; for (const p of GARAGE_PLACES) { const a = p.small ? 0.5 : 1.35, l = p.small ? 1.25 : 2.55; s.paint(p.small ? 0xf2b45a : 0xf6efe4, { rough: 0.7, room: 0.6 }); for (const e of [-1, 1]) s.box(p.x + e * a - 0.03, 0.012, p.z - l, p.x + e * a + 0.03, 0.018, p.z + l, 'd'); s.box(p.x - a, 0.012, p.z - l, p.x + a, 0.018, p.z - l + 0.06, 'd'); if (!p.small) s.paint(0x2b2d31, { rough: 0.9, room: 0.4 }).box(p.x - 0.8, 0.012, p.z - 2.25, p.x + 0.8, 0.1, p.z - 2.12, 'd'); n++; } void n;
+  // Beams with long lamps between them.
+  s.paint(0xe9e2d3, inner); s.box(G.x0 + t, H - 0.12, G.z0 + t, G.x1 - t, H - 0.1, G.z1 - t, 'u'); for (let z = 4; z < G.z1 - 1; z += 4) { s.paint(0x9a6b45, inner); s.box(G.x0 + t, H - 0.34, z - 0.09, G.x1 - t, H - 0.12, z + 0.09, ''); } for (const z of [6, 10, 14, 18, 22]) for (const x of [G.x0 + w * 0.3, G.x0 + w * 0.7]) { s.paint(0x3a3d40, inner); s.box(x - 0.75, H - 0.4, z - 0.08, x + 0.75, H - 0.34, z + 0.08, ''); s.paint(0xfff3dc, { rough: 0.4, glow: 0.75, lamp: 0.6 }); s.box(x - 0.7, H - 0.43, z - 0.055, x + 0.7, H - 0.4, z + 0.055, 'u'); }
+  // The bench, a board of tools above it, shelves with boxes, tyres, a map of the hills.
+  const bx = G.x1 - t; s.paint(WOOD, inner); s.box(bx - 0.8, 0.84, 12.6, bx, 0.9, 17.6, ''); s.paint(0x7a5334, inner); for (const z of [12.65, 15, 17.45]) for (const x of [bx - 0.76, bx - 0.08]) s.box(x, 0, z, x + 0.07, 0.84, z + 0.08); s.box(bx - 0.74, 0.22, 12.7, bx - 0.05, 0.27, 17.5, ''); for (const [z, tone, q] of [[13.1, 0xa8322a, 0.34], [13.9, 0x3f6b4a, 0.26], [14.5, 0xd99a2b, 0.3], [16.4, 0x2f5d86, 0.36]] as const) { s.paint(tone, inner); s.soft(bx - 0.42, 0.27, z, 0.46, q, 0.42, 0.02); } s.paint(0xa8322a, { rough: 0.4, room: 0.5 }); s.soft(bx - 0.4, 0.9, 13.3, 0.3, 0.2, 0.5, 0.02); s.paint(0x9aa0a4, { rough: 0.35, metal: 0.8, room: 0.4 }); s.box(bx - 0.62, 0.9, 16.9, bx - 0.4, 1.05, 17.15); s.bar([bx - 0.8, 0.98, 17.02], [bx - 0.3, 0.98, 17.02], 0.02, 6);
+  s.paint(0xc99a62, inner); s.box(bx - 0.05, 1.25, 12.7, bx - 0.01, 2.35, 17.5); for (let k = 0; k < 15; k++) { const z = 12.95 + k * 0.31, l = 0.2 + 0.24 * roll(), y = 2.18; s.paint(k % 3 ? 0x9aa0a4 : 0xa8322a, { rough: 0.35, metal: k % 3 ? 0.8 : 0, room: 0.45 }); s.box(bx - 0.08, y - l, z - 0.014, bx - 0.055, y, z + 0.014); s.box(bx - 0.085, y - l - 0.05, z - 0.045, bx - 0.055, y - l, z + 0.045); }
+  for (const y of [0.3, 1.05, 1.8]) { s.paint(0x5b6166, { rough: 0.5, metal: 0.5, room: 0.4 }); s.box(G.x0 + t, y, 17.6, G.x0 + t + 0.42, y + 0.03, 21.4, ''); for (let z = 17.8; z < 21.1; z += 0.55) if (roll() < 0.8) { s.paint([0xc9a57e, 0xa8322a, 0x2f5d86, 0x5f7f78, 0xe3d6c4][Math.floor(roll() * 5)]!, inner); s.soft(G.x0 + t + 0.21, y + 0.03, z, 0.32, 0.2 + 0.22 * roll(), 0.4, 0.015); } } for (const z of [17.6, 21.35]) { s.paint(0x5b6166, { rough: 0.5, metal: 0.5, room: 0.4 }); s.box(G.x0 + t, 0, z, G.x0 + t + 0.42, 2.1, z + 0.04); }
+  for (let k = 0; k < 4; k++) { s.paint(0x232325, { rough: 0.9, room: 0.35 }); s.turned(G.x1 - 0.62, k * 0.21, 19.4, [[0.2, 0], [0.33, 0.01], [0.35, 0.1], [0.33, 0.2], [0.2, 0.21]], 18); }
+  // Outside: two lamps, two pots, and whose it is.
+  for (const x of [G.door.x0 - 0.45, G.door.x1 + 0.45]) { s.paint(IRON, { rough: 0.5, metal: 0.5 }); s.box(x - 0.05, 2.35, G.z1, x + 0.05, 2.6, G.z1 + 0.12, ''); s.paint(0xffe6b8, { lamp: 1, rough: 0.4 }); s.ball(x, 2.42, G.z1 + 0.18, 0.1, 14); pot(s, x, 0, G.z1 + 0.32, 0.2, 0.34, roll, x < mid ? 0xe8b23a : 0xd9486a); }
+  s.paint(0x3f5f59, { rough: 0.6 }); s.box(mid - 1.75, 3.02, G.z1, mid + 1.75, 3.5, G.z1 + 0.05, ''); c.at(0, 0, 0).paint(0xfbeed2, { rough: 0.5, lamp: 1, alpha: 1 }); if (Object.keys(g.faces).length) c.text(g, 'serif', 'Our garage', mid, 3.26, G.z1 + 0.06, 0.3, 3.2);
 }
 function roofTerrace(s: Build, c: Build, roll: () => number) {
   const Y = ROOF.y, H = ROOF.rail, L = ROOF.lantern, st = ROOF.stairs; s.at(0, 0, 0);

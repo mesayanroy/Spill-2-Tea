@@ -3,11 +3,12 @@ import { Client, type Room } from '@colyseus/sdk';
 import { get, set, tell, unlock } from '../store';
 import { live, serverNow } from '../world';
 import { SERVER, api, beSomebody, forget, isGuest, putAway, signOut, token, wake } from './account';
-import { cityName, isCity, type Trip } from '@s2t/shared/city';
+import { MODELS, OUT_JOBS, cityName, isCity, isModel, type OutJobId, type Trip } from '@s2t/shared/city';
 import { photoArrived } from '../city/album';
+import { atWheel, wheel, type CarView } from '../city/own';
 import { hangUp, heardSignal, heardSpeech, voiceChanged } from './voice';
 
-type HomeStateView = { players: Map<string, PlayerView>; things: Map<string, Omit<ThingView, 'spot'> & { x: number; y: number; z: number; yaw: number }>; on: Map<string, boolean>; tuned?: Map<string, string>; trip?: string; pair?: PairView; cook?: CookView; game?: GameView; pet?: PetView & { bx: number; bz: number }; tz: string; rain: boolean; rainy: boolean };
+type HomeStateView = { players: Map<string, PlayerView>; things: Map<string, Omit<ThingView, 'spot'> & { x: number; y: number; z: number; yaw: number }>; on: Map<string, boolean>; tuned?: Map<string, string>; trip?: string; cars?: Map<string, CarView>; pair?: PairView; cook?: CookView; game?: GameView; pet?: PetView & { bx: number; bz: number }; tz: string; rain: boolean; rainy: boolean };
 type Room_ = Room<unknown, HomeStateView>;
 
 let room: Room_ | null = null;
@@ -20,6 +21,7 @@ type Person = { name: string; avatar: string };
 const HERE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const card = (p: Person) => ({ ...p, adult: true, timeZone: HERE });
 
+const ENDED = 'That home has ended, because both of you have left it. Create a new one, or come in with a room code.';
 const DOOR = isGuest ? 'start' : 'sign_in', GONE = isGuest ? 'This home is no longer here. Create a new one, or ask your partner for their code.' : null;
 /** Finds out where this person belongs: signing in, choosing a home, waiting at the door, or inside. */
 export async function arrive(): Promise<void> {
@@ -37,11 +39,18 @@ export async function arrive(): Promise<void> {
 export async function createHome(p: Person): Promise<void> { await beSomebody(); await api('homes', card(p)); await enter(); }
 export async function joinHome(code: string, p: Person): Promise<void> { await beSomebody(); await api('homes/join', { ...card(p), code }); await arrive(); }
 /** Out of the front door. The home and everything in it stay as they are, and the partner sees them asleep in bed. */
+let movedOut: (() => void) | null = null;
+/** Leaves the room itself. While the other is still in it there is a way back. Whoever is the last to go ends the home, with everything in it. */
+export async function moveOut(): Promise<void> {
+  const last = !!get().life?.alone, sure = await new Promise<boolean>((done) => { const t = setTimeout(() => { done(false); }, 8000); movedOut = () => { clearTimeout(t); done(true); }; wish('move_out', {}); }); movedOut = null;
+  if (!sure) { tell('The house did not answer. Try again in a moment.'); return; }
+  await leaveHouse(); set({ gone: 'room' }); if (last) set({ phase: 'start', error: ENDED });
+}
 export async function leaveHouse(): Promise<void> {
   const r = room, s = get();
   room = null; hangUp(); unlock();
-  set({ phase: 'left', zone: '', partnerZone: '', trip: '', ride: '', view: 'eyes', error: null, homeOf: s.partner ? `${s.name} and ${s.partner.name}` : s.name, reconnecting: false, partner: null, chat: [], chatOpen: false, unread: 0, asked: null, waiting: null, panel: null, draft: null, moment: null, cooking: null, goal: null, start: null, meet: null, life: null, gains: null, busy: '', seated: false });
-  live.pair = null; live.route = []; live.zone = live.partnerZone = ''; live.trip = null;
+  set({ phase: 'left', gone: 'break', fleet: '', shift: '', theirShift: '', zone: '', partnerZone: '', trip: '', ride: '', view: 'eyes', error: null, homeOf: s.partner ? `${s.name} and ${s.partner.name}` : s.name, reconnecting: false, partner: null, chat: [], chatOpen: false, unread: 0, asked: null, waiting: null, panel: null, draft: null, moment: null, cooking: null, goal: null, start: null, meet: null, life: null, gains: null, busy: '', seated: false });
+  live.pair = null; live.route = []; live.zone = live.partnerZone = ''; live.trip = null; live.ride.me = live.ride.partner = ''; live.cars.clear();
   await r?.leave().catch(() => { /* it is closed already */ });
 }
 /** Without accounts a home hangs on the key in this browser. That key is put away, and a new home or a room code can be tried. */
@@ -71,6 +80,7 @@ export async function enter(quietly = false): Promise<boolean> {
     return true;
   } catch (e) {
     if ((e as { kind?: string }).kind === 'signed_out') { forget(); set({ phase: DOOR, error: GONE ?? (e as Error).message, reconnecting: false }); }
+    else if ((e as { kind?: string }).kind === 'no_home') set({ phase: 'start', error: ENDED, reconnecting: false });
     else if (!quietly) set({ phase: 'lost', error: (e as Error).message });
     return false;
   }
@@ -157,6 +167,8 @@ const SORRY: Record<string, string> = {
   no_partner_yet: 'Wait until your partner has moved in.', mood_is_fine: 'They are doing all right. A hug is always welcome.', not_for_you: 'That one is not for you.',
   shelves_full: 'The shelves are full.', enough_notes: 'There are enough notes up. Read a few first.', gone: 'Somebody already took it.', not_yours: 'That one belongs to your partner.', not_there: 'It does not fit there.', one_car: 'There is already a car in the drive.', go_to_door: 'That works at the front door.', come_over: 'They have to be here with you for that.', not_sold_here: 'They do not sell that here.', own_flat: 'That one is yours already.', down_first: 'Go down to the street first.', so_near: 'That is just around the corner. Walk!',
   no_such_ticket: 'There is no line to there.', enough_tickets: 'You have a drawer full of tickets already.', no_ticket: 'You need a ticket first.', security_first: 'First through security, please.', bus_moving: 'Wait until it stands.', partner_rides: 'Your partner has a ride under way. Join them, or wait until it is over.', partner_out: 'They are out in the city.', partner_home: 'They are at home.', enough_photos: 'That is a lot of pictures. Give them a minute.',
+  no_such_plan: 'The bank does not offer that any more.', no_account: 'Open an account first, inside any bank.', save_more: 'The least one can put away is 10 coins.', bank_full: 'Twelve savings are enough. Take one out first.', garage_full: 'Our garage is full.', one_seat: 'There is no seat left on it.', still_moving: 'Stop first.', in_use: 'Somebody is in it.',
+  not_to_let: 'That one is only for sale.', ask_first: 'Write to the owner first.', rent_enough: 'It is paid for a month already.', asked_already: 'The owner has your letter already.', go_to_bank: 'That works inside a bank.', go_to_work: 'Go to where the work begins first.', no_job: 'Apply for that job first.', enough_shifts: 'Five shifts are enough for one day.', one_shift: 'Finish the shift you are on first.', no_shift: 'You are not at work.', in_your_car: 'Bring the vehicle that was lent to you.', say_something: 'Your visitors wait for an answer.', not_now_captain: 'Not at this moment, captain.', try_again: 'Nobody needs you there right now. Try again.',
   closet_full: 'That wardrobe is full of made-to-measure things already.',
 };
 /** Everything the server says that is not part of the shared picture of the house. */
@@ -164,6 +176,8 @@ function hear(r: Room_) {
   r.onMessage<LifeView>('life', (life) => {
     const was = get().life;
     set({ life });
+    // What is new in the phone is said once. A shift that ends says so itself.
+    if (was) { const known = new Set(was.notices.map((n) => n.id)), fresh = life.notices.filter((n) => n.fresh && !known.has(n.id) && n.kind !== 'pay').reverse(); if (fresh.length) tell(fresh.slice(-2).map((n) => n.text).join(' ')); }
     if (was) {
       const up = (a: number, b: number) => Math.round((a - b) * 10) / 10, g = { health: up(life.health, was.health), love: up(life.bond, was.bond), trust: life.trust - was.trust };
       if (g.trust > 0 || g.health >= 0.5 || g.love >= 0.1) set((s) => ({ gains: { ...g, id: (s.gains?.id ?? 0) + 1 } }));
@@ -192,6 +206,13 @@ function hear(r: Room_) {
   r.onMessage<{ to: string; by: string; from: string }>('ticket_for_you', ({ to, by, from }) => tell(`${from} has a ${by === 'flight' ? 'plane' : 'coach'} ticket for you, to ${isCity(to) ? cityName(to) : to}.`));
   r.onMessage<{ amount: number; from: string }>('coins_for_you', ({ amount, from }) => tell(`${from} sent you ${amount} coins.`));
   r.onMessage<{ zone: string; kind: string; name: string }>('arrived', ({ zone, kind, name }) => tell(kind === 'flight' || kind === 'coach' ? `Welcome to ${isCity(zone) ? cityName(zone) : name}.` : `You are there: ${name}.`));
+  r.onMessage<{ model: string }>('in_garage', ({ model }) => tell(`${isModel(model) ? MODELS[model].name : 'It'}: parked in our garage.`));
+  r.onMessage<{ right: number; of: number }>('exam', ({ right, of }) => tell(`${right} of ${of} were right. Not enough yet, but you can try again at once.`));
+  r.onMessage<{ name: string; pay: number; right: boolean; line: string }>('stop_done', ({ name, pay, right, line }) => tell(right ? `${name}: done, ${pay} coins.` : `${name}: ${pay} coins. Better would have been: "${line}".`));
+  r.onMessage<{ job: OutJobId; pay: number; whole: boolean }>('shift_done', ({ job, pay, whole }) => tell(pay ? `${OUT_JOBS[job].name}: the shift is ${whole ? 'done' : 'over'}. ${pay} coins for you.` : `${OUT_JOBS[job].name}: the shift is over.`));
+  r.onMessage<{ name: string; line: string; together: boolean }>('checked_in', ({ name, line, together }) => { live.checked.set(name, Date.now()); tell(`${name}. ${line}.${together ? ' You are here together.' : ''}`); });
+  r.onMessage<{ paid: number; amount: number }>('pot_out', ({ paid, amount }) => tell(paid === amount ? `${paid} coins are yours again.` : `${paid} coins are yours again, ${Math.abs(paid - amount)} ${paid > amount ? 'more' : 'less'} than you put in.`));
+  r.onMessage('moved_out', () => { movedOut?.(); }); r.onMessage('partner_left', () => { tell(`${get().partner?.name ?? 'Your partner'} has left the room. They can come back as long as you stay.`); });
   r.onMessage<string>('sorry', (why) => tell(SORRY[why] ?? 'That did not work. Try again.'));
   r.onMessage<NonNullable<ReturnType<typeof get>['work']>>('work', (work) => { unlock(); set({ work, panel: 'work' }); });
   r.onMessage<WorkResult>('work_result', (result) => set({ result, work: null, panel: 'result' }));
@@ -211,6 +232,8 @@ function mirror(state: HomeStateView, me: string) {
   state.players.forEach((p, id) => { const who = id === me ? 'me' : 'partner'; if (who === 'me' && p.zone && p.spot !== live.spot.me && p.spot.startsWith('rest:')) Object.assign(live.me, { x: p.cx, y: p.cy, z: p.cz, yaw: p.cyaw }); live.spot[who] = p.spot; live.having[who] = p.having; live.ride[who] = p.ride; if (id === me) live.cleared = p.cleared; });
   if (get().trip !== (state.trip ?? '')) { live.trip = state.trip ? (JSON.parse(state.trip) as Trip) : null; set({ trip: state.trip ?? '' }); }
   if (get().ride !== live.ride.me || get().cleared !== live.cleared) set({ ride: live.ride.me, cleared: live.cleared });
+  live.cars.clear(); let fleet = ''; state.cars?.forEach((c, id) => { live.cars.set(id, { model: c.model, paint: c.paint, owner: c.owner, lent: c.lent, slot: c.slot, city: c.city, x: c.x, z: c.z, yaw: c.yaw, speed: c.speed, steer: c.steer }); fleet += `${id}${c.slot}${c.city} `; }); if (get().fleet !== fleet) set({ fleet });
+  { const shift = state.players.get(me)?.shift ?? '', theirs = live.partnerId ? state.players.get(live.partnerId)?.shift ?? '' : ''; if (shift !== get().shift || theirs !== get().theirShift) set({ shift, theirShift: theirs }); }
   if (!live.partnerId) live.seat.partner = live.busy.partner = live.carry.partner = '';
   state.players.forEach((p, id) => { const who = id === me ? 'me' : 'partner'; if (p.outfit && dressed[who] !== p.outfit) { dressed[who] = p.outfit; const look = JSON.parse(p.outfit) as Look; set((s) => ({ looks: { ...s.looks, [who]: look } })); } });
   const p = state.pair, c = state.cook, s = get();
@@ -261,10 +284,11 @@ export function sendMove(now: number): void {
     x: f(m.x), y: f(m.y), z: f(m.z), yaw: f(m.yaw), look: f(m.look), pitch: f(m.pitch), speed: f(m.speed), n: live.placed,
     motion: m.speed > 2.5 ? 'run' : Math.abs(m.speed) > 1.6 ? 'hurry' : m.speed ? 'walk' : 'idle',
   };
+  if (atWheel() && wheel.id) Object.assign(msg, { speed: f(Math.max(-12, Math.min(45, wheel.v))), steer: f(Math.max(-1, Math.min(1, wheel.steer / 0.6))), motion: 'idle' });
   const key = JSON.stringify(msg);
   if (key === last && now - lastSent < 1000) return;
   last = key; lastSent = now;
-  room.send(live.zone ? 'roam' : 'move', { ...msg, t: Math.round(performance.timeOrigin + now) });
+  room.send(atWheel() && wheel.id ? 'drive' : live.zone ? 'roam' : 'move', { ...msg, t: Math.round(performance.timeOrigin + now) });
 }
 
 export const signal = (msg: SignalMsg): void => { room?.send('signal', msg); };

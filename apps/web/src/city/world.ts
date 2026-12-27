@@ -1,12 +1,12 @@
-import { HURRY_SPEED, JUMP, SPRINT_SPEED, WALK_SPEED, lerpAngle, walkFactor, type Pose } from '@s2t/shared';
-import { FRONT_DOOR, HOME_CITY, SECURITY, airportOf, cityPlan, flatById, flatsIn, isCity, onRoof, rideOf, roomOf, serviceById, unitAt, unitsNear, type CityId, type Flat, type Plan, type Unit } from '@s2t/shared/city';
+import { HURRY_SPEED, JUMP, SPRINT_SPEED, WALK_SPEED, lerpAngle, walkFactor, type Pose, type RolePose } from '@s2t/shared';
+import { FIRST_CITY, FRONT_DOOR, SECURITY, MODELS, airportOf, cityPlan, flatById, flatsIn, isCity, onRoof, rideOf, roomOf, serviceById, shownIn, unitAt, unitsNear, type CityId, type Flat, type Plan, type Unit } from '@s2t/shared/city';
 import * as THREE from 'three';
 import { Body, HEAD_LAYER } from '../avatar/Body';
 import { join, taken } from '../avatar/moment';
 import { hourNow } from '../house/skies';
 import { dish, handTools } from '../house/models';
 import { partnerPose, sendMove, wish } from '../net/session';
-import { axis, input } from '../player/input';
+import { axis, down, input } from '../player/input';
 import { sharpness, type Quality } from '../quality';
 import { get, set } from '../store';
 import { live, serverNow } from '../world';
@@ -15,12 +15,21 @@ import { Drops } from './drops';
 import { CityScene } from './engine/engine';
 import { U } from './engine/shade';
 import { Ground } from './walk';
-import { SEATS, rideNow, seatAt, tripRide, type Ride } from './rides';
-import { Streets } from './streets';
+import { atWheel, drive, ownAt, wheel } from './own';
+import { CAPTAIN, Cockpit, YOKE } from './cockpit';
+import { SEATS, rideNow, seatIn, tripRide, type Ride } from './rides';
+import { Streets, type Ours } from './streets';
 
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a)), clamp = THREE.MathUtils.clamp, UP = new THREE.Vector3(0, 1, 0);
 const calmly = matchMedia('(prefers-reduced-motion: reduce)');
 type Who = 'me' | 'partner';
+const CALM = { at: [0, 0, 0], yaw: 0, clip: 'idle', spine: [0, 0, 0], neck: [0, 0, 0], head: [0, 0, 0] } as const satisfies Partial<RolePose>;
+/** Height, place along the vehicle and half the width of the bars on two wheels. */
+const BARS: Partial<Record<string, readonly [number, number, number]>> = { scooter: [1.02, 0.26, 0.29], bicycle: [1.0, 0.18, 0.24], motorbike: [1.09, 0.33, 0.3], cruiser: [1.22, 0.16, 0.37] };
+/** Behind the driver one leans out a little and looks past their shoulder. */
+const PILLION = new THREE.Vector3(-0.3, 0.17, -0.12);
+/** How far down one looks at the wheel: on two wheels the bars should be in sight. */
+const levelOf = (r: Ride): number => (r.open ? -0.3 : r.kind === 'bus' ? -0.2 : -0.05);
 /** Everything one sees and does outside, in one picture after another. React only says who we are and when it ends. */
 export class World {
   readonly renderer: THREE.WebGLRenderer; readonly camera = new THREE.PerspectiveCamera(68, 1, 0.1, 9500);
@@ -36,7 +45,7 @@ export class World {
   /** Told when the city cannot be shown. */ onFail: () => void = () => {};
   constructor(readonly canvas: HTMLCanvasElement, readonly quality: Quality, readonly lite = false) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: quality !== 'low' && !lite, powerPreference: 'high-performance' }); this.renderer.info.autoReset = false;
-    this.city = isCity(live.zone) ? live.zone : HOME_CITY; this.streets = new Streets(quality); this.drops = new Drops(quality === 'low' ? 900 : 2600); this.home = { ...live.body };
+    this.city = isCity(live.zone) ? live.zone : FIRST_CITY; this.streets = new Streets(quality); this.drops = new Drops(quality === 'low' ? 900 : 2600); this.home = { ...live.body };
     this.tools = { me: handTools(), partner: handTools() }; this.plates = { me: dish(false), partner: dish(false) }; this.insideSun.target.position.set(0, 0, 0); this.carrier.matrixAutoUpdate = false; this.inside.add(this.carrier, this.insideSun, this.insideSun.target, this.insideSky);
     this.open(this.city); this.sky.x = live.me.x; this.sky.z = live.me.z; this.started = performance.now(); this.raf = requestAnimationFrame(this.frame);
   }
@@ -71,7 +80,8 @@ export class World {
     const dt = Math.min(raw, 0.05), { renderer, camera, s } = this, me = live.me, clock = serverNow(); this.size(raw);
     for (const w of ['me', 'partner'] as const) if (live.body[w] !== this.bodies[w]) { if (live.body[w] !== this.given[w]) this.home[w] = live.body[w]; this.given[w] = live.body[w] = this.bodies[w]; }
     // Where the journey has come to, and whether that is another city.
-    const was = this.ride; this.ride = this.riding(); const want = this.ride ? this.ride.city : isCity(live.zone) ? live.zone : this.city; if (want !== this.city) { set({ cityReady: false }); this.open(want); } if (!was !== !this.ride) { this.put(); s.near = 0; this.carrier.clear(); if (this.ride) { this.carrier.add(this.streets.vehicles.cabin(this.ride.kind)); } this.put(); }
+    if (atWheel() && this.ride?.own) this.steer(dt, this.flats()); else if (!atWheel()) wheel.id = '';
+    const was = this.ride; this.ride = this.riding(); const want = this.ride ? this.ride.city : isCity(live.zone) ? live.zone : this.city; if (want !== this.city) { set({ cityReady: false }); this.open(want); } if (!was !== !this.ride) { if (was && !this.ride && get().view === 'sky') set({ view: 'eyes' }); this.put(); s.near = 0; this.carrier.clear(); this.shell = null; if (this.captain()) { this.shell = (this.deck ??= new Cockpit()).group; this.carrier.add(this.shell); } else if (this.ride && !this.ride.open) { this.shell = this.streets.vehicles.cabin(this.ride.cabin ?? this.ride.kind, this.ride.own ? this.ride.colour : undefined); this.carrier.add(this.shell); } this.put(); } this.board();
     if (this.drawn && !get().cityReady && this.city === (this.ride?.city ?? live.zone)) set({ cityReady: true }); // also after landing in a city that was already there from the air
     const hour = hourNow(), pour = live.forced.rain ?? (live.rain ? 1 : 0); this.rain += (pour - this.rain) * (1 - Math.exp(-dt / 4)); if (performance.now() - this.started < 1500) this.rain = pour; this.wet += ((pour > 0.1 ? 1 : 0) - this.wet) * (1 - Math.exp(-dt / (pour > 0.1 ? 14 : 60)));
     const flats = this.flats(); this.unit = this.ride || me.y > 3 ? null : unitAt(this.plan, me);
@@ -80,14 +90,16 @@ export class World {
     this.other(now, dt, flats);
     this.hands(); const { view } = get(); this.look(view, dt);
     // The streets, seen from wherever the eye is now.
-    const ours: (Ride & { inside: boolean })[] = [], t = live.trip; if (t && (t.city === this.city || this.ride?.id === undefined && live.ride.me.startsWith(t.id))) { const r = this.ride && live.ride.me.startsWith(t.id) ? this.ride : tripRide(t, clock); if (r.city === this.city && (t.kind !== 'flight' || r.going)) ours.push({ ...r, inside: !!this.ride && live.ride.me.startsWith(t.id) && view !== 'sky' }); }
-    const eye = camera.position, seats = (['me', 'partner'] as const).flatMap((w) => { const q = live.spot[w] && (w === 'me' || live.partner) ? seatOf(this.plan, live.spot[w], (w === 'me' ? me : live.partner)!) : null; return q ? [{ x: q.at[0], z: q.at[2] }] : []; }), walkers = this.ride ? [] : [me, ...(live.partner ? [live.partner] : [])];
+    const ours: Ours[] = [], t = live.trip; if (t && (t.city === this.city || this.ride?.id === undefined && live.ride.me.startsWith(t.id))) { const r = this.ride && live.ride.me.startsWith(t.id) ? this.ride : tripRide(t, clock); if (r.city === this.city && (t.kind !== 'flight' || r.going)) ours.push({ ...r, inside: !!this.ride && live.ride.me.startsWith(t.id) && view !== 'sky' }); }
+    for (const [id, c] of live.cars) { if (c.slot < 0 ? c.city !== this.city : Math.hypot(camera.position.x - 53, camera.position.z - 13) > 160) continue; const mine = this.ride?.own === id, r = mine ? this.ride! : ownAt(id, now); if (r) ours.push({ ...r, id: [...id].reduce((h, q) => (h * 31 + q.charCodeAt(0)) % 9973, 7), model: c.model, quiet: true, mine, driven: !r.off, inside: mine && !r.open && view !== 'sky' }); }
+    for (const q of this.showroom(now)) ours.push(q);
+    const driving = !!this.ride?.own && !!atWheel(), eye = camera.position, seats = (['me', 'partner'] as const).flatMap((w) => { const q = live.spot[w] && (w === 'me' || live.partner) ? seatOf(this.plan, live.spot[w], (w === 'me' ? me : live.partner)!) : null; return q ? [{ x: q.at[0], z: q.at[2] }] : []; }), walkers = driving ? [me, { x: me.x + Math.sin(me.yaw) * 4, z: me.z + Math.cos(me.yaw) * 4 }] : this.ride ? [] : [me, ...(live.partner ? [live.partner] : [])];
     this.scene.update(camera, hour, this.rain, this.wet, (clock / 1000) % 1e5); const { night } = this.scene.light.now;
     const bus = this.ride && rideOf(live.ride.me)!.bus !== null ? rideOf(live.ride.me)!.bus! : -1;
-    this.streets.update(this.plan, { now: clock / 1000, hour, rain: this.rain, night, at: eye, camera, dt, walkers, ours, seats, hide: view !== 'sky' ? bus : -1 });
-    const dry = this.ride ? { x0: this.ride.x - 1.6, x1: this.ride.x + 1.6, z0: this.ride.z - 1.6, z1: this.ride.z + 1.6 } : this.unit?.room ?? null; this.drops.update(clock / 1000, eye.y < 60 ? this.rain : 0, eye, night, dry); this.light(night); const r = this.unit?.room; if (r) U.indoors.value.set(r.x0 - 0.3, r.z0 - 0.3, r.x1 + 0.3, r.z1 + 0.3); else U.indoors.value.set(1, 1, 0, 0);
-    renderer.info.reset(); const [near, far] = this.ride || view === 'sky' ? [eye.y > 45 ? 1.5 : 0.5, 9500] : [0.1, 9500]; if (camera.near !== near) { camera.near = near; camera.far = far; camera.updateProjectionMatrix(); }
-    renderer.autoClear = true; renderer.render(this.scene.scene, camera); if (this.ride && view !== 'sky') this.cabin(night);
+    this.streets.update(this.plan, { now: clock / 1000, hour, rain: this.rain, night, at: eye, camera, dt, walkers, ours, seats, me: { x: me.x, y: me.y, z: me.z, yaw: this.ride?.yaw ?? me.yaw, driving }, hide: view !== 'sky' ? bus : -1 });
+    const dry = this.ride && !this.ride.open ? { x0: this.ride.x - 1.6, x1: this.ride.x + 1.6, z0: this.ride.z - 1.6, z1: this.ride.z + 1.6 } : this.unit?.room ?? null; this.drops.update(clock / 1000, eye.y < 60 ? this.rain : 0, eye, night, dry); this.light(night); const r = this.unit?.room; if (r) U.indoors.value.set(r.x0 - 0.3, r.z0 - 0.3, r.x1 + 0.3, r.z1 + 0.3); else U.indoors.value.set(1, 1, 0, 0);
+    renderer.info.reset(); const [near, far] = (this.ride && !this.ride.open) || view === 'sky' ? [eye.y > 45 ? 1.5 : 0.5, 9500] : [0.1, 9500]; if (camera.near !== near) { camera.near = near; camera.far = far; camera.updateProjectionMatrix(); }
+    renderer.autoClear = true; renderer.render(this.scene.scene, camera); if (this.ride && !this.ride.open && view !== 'sky') this.cabin(night);
     this.frames++; live.frames++; if (now - this.started > 4000) this.worst = Math.max(this.worst * 0.999, raw * 1000);
     const k = this.ride ? Math.max(this.ride.cloud, this.ride.veil) : 0; if (Math.abs(k - this.white) > 0.004 || this.above !== (view === 'sky')) { this.white = k; this.above = view === 'sky'; this.onVeil?.(this.above ? (this.ride?.cloud ?? 0) : 0, this.ride?.veil ?? 0, night); }
   };
@@ -105,6 +117,21 @@ export class World {
     const dpr = this.lite ? 0.4 : Math.min(devicePixelRatio, sharpness(this.quality)) * slow.scale, W = Math.round(w * dpr), H = Math.round(h * dpr);
     if (Math.abs(canvas.width - W) > 2 || Math.abs(canvas.height - H) > 2) { renderer.setPixelRatio(1); renderer.setSize(W, H, false); } const a = w / h; if (Math.abs(camera.aspect - a) > 0.001) { camera.aspect = a; camera.updateProjectionMatrix(); }
   }
+
+  /** The walls around me, when I sit in something that has any. */ private shell: THREE.Group | null = null;
+  /** Bodies in a closed vehicle belong to its inside, which is drawn by itself. On two wheels, or seen from above, they are out in the street. */
+  private deck: Cockpit | null = null;
+  /** Whether I fly the plane I am in. */
+  private captain = (): boolean => this.ride?.kind === 'jet' && !!live.trip?.pilot && live.trip.pilot === get().memberId;
+  private board(): void { const r = this.ride; if (!r) return; const out = !!r.own && (!!r.open || get().view === 'sky'), to = out ? this.scene.scene : this.inside; if (this.carrier.parent !== to) to.add(this.carrier); if (this.shell) this.shell.visible = !out; }
+  /** At the wheel of our own. */
+  private steer(dt: number, flats: readonly Flat[]): void {
+    const id = atWheel(), a = axis() as ReturnType<typeof axis> & { slow?: number }, thumb = input.stick ? a.slow ?? 1 : 1, k = thumb < 1 ? thumb : 1; this.ground.extra.length = 0; for (const q of this.streets.solids) if (Math.abs((q.x0 + q.x1) / 2 - live.me.x) < 14 && Math.abs((q.z0 + q.z1) / 2 - live.me.z) < 14) this.ground.extra.push(q);
+    drive(id, { gas: Math.abs(a.z) < 0.28 ? 0 : a.z * k, turn: input.stick ? -clamp(a.x * k * 1.15, -1, 1) : -a.x, brake: down('Space') }, dt, this.ground, flats);
+  }
+  private shown_ = { at: 0, list: [] as Ours[] };
+  /** What stands on the rounds of a showroom close by. */
+  private showroom(now: number): readonly Ours[] { const s = this.shown_; if (now - s.at > 900) { s.at = now; s.list = this.camera.position.y > 60 ? [] : unitsNear(this.plan, { x: this.camera.position.x, z: this.camera.position.z }, 45).filter((u) => u.kind === 'cars' || u.kind === 'bikes').flatMap((u) => shownIn(u).map((q, k): Ours => ({ kind: MODELS[q.model].shape, colour: q.paint, x: q.x, y: 0.075, z: q.z, yaw: q.yaw, pitch: 0, roll: 0, run: k, steer: 0, braking: false, off: true, quiet: true, inside: false, model: q.model, id: k }))); } return s.list; }
 
   // ---- Being there --------------------------------------------------------------------------------------------
 
@@ -159,27 +186,33 @@ export class World {
   }
   /** On the way, in a seat. Everything inside is worked out as if the vehicle stood still, and then moved with it. */
   private travel(dt: number, now: number): void {
-    const r = this.ride!, { camera, s } = this, me = live.me, view = get().view; if (view === 'eyes' || view === 'behind' || view === 'camera') { const z = view === 'camera' ? 1 / this.phone.zoom : 1; this.at.look = clamp(wrap(this.at.look - input.dx * 0.0021 * z), -2.2, 2.2); me.pitch = clamp(me.pitch - input.dy * 0.0021 * z, -1.1, 1); input.dx = input.dy = 0; } else if (view === 'selfie') { this.phone.yaw = clamp(this.phone.yaw + input.dx * 0.0012, -0.6, 0.6); this.phone.pitch = clamp(this.phone.pitch + input.dy * 0.0012, -0.2, 0.4); input.dx = input.dy = 0; }
+    const flies = this.captain(), r = this.ride!, { camera, s } = this, me = live.me, view = get().view; if (r.own && atWheel() && view === 'eyes' && !input.dx && now - this.at.moved > 1200) { const q = Math.exp(-2.2 * dt * Math.min(1, Math.abs(wheel.v) / 4)); this.at.look *= q; me.pitch += (levelOf(r) - me.pitch) * (1 - q); } if (input.dx || input.dy) this.at.moved = now;
+    if (view === 'eyes' || view === 'behind' || view === 'camera') { const z = view === 'camera' ? 1 / this.phone.zoom : 1; this.at.look = clamp(wrap(this.at.look - input.dx * 0.0021 * z), -2.2, 2.2); me.pitch = clamp(me.pitch - input.dy * 0.0021 * z, -1.1, 1); input.dx = input.dy = 0; } else if (view === 'selfie') { this.phone.yaw = clamp(this.phone.yaw + input.dx * 0.0012, -0.6, 0.6); this.phone.pitch = clamp(this.phone.pitch + input.dy * 0.0012, -0.2, 0.4); input.dx = input.dy = 0; }
     if (view === 'behind') set({ view: 'eyes' }); // in a seat one looks out, or sees it all from outside
-    if (s.was !== live.ride.me) { s.was = live.ride.me; this.at.settling = true; s.stood = -1; this.at.look = r.kind === 'jet' ? (r.seat ? 0.75 : 1.02) : 0; me.pitch = r.kind === 'jet' ? -0.1 : 0; }
+    if (s.was !== live.ride.me) { s.was = live.ride.me; this.at.settling = true; s.stood = -1; this.at.look = r.kind === 'jet' && !flies ? (r.seat ? 0.75 : 1.02) : 0; me.pitch = r.kind === 'jet' ? (flies ? -0.24 : -0.1) : r.own ? levelOf(r) : 0; }
     const M = this.carrier; M.matrix.identity(); M.updateMatrixWorld(true);
-    for (const w of ['me', 'partner'] as const) { const b = this.bodies[w]; if (!b) continue; const mine = this.seated(w); if (w === 'partner') b.root.visible = mine && !!live.partner; if (!mine) continue; if (b.root.parent !== M) M.add(b.root); const seat = seatAt(r.kind, rideOf(live.ride[w])!.seat), [x, y, z] = seat, look = w === 'me' ? this.at.look : 0.2 * Math.sin(now / 5200), pose = w === 'me' ? me.pitch : 0; b.update(dt, { x, z, yaw: 0, look, pitch: pose, speed: 0, talk: live.talk[w], rest: { kind: 'sit', at: [x, y + 0.45, z], yaw: 0 }, ground: y, clip: null }); }
-    const seat = seatAt(r.kind, r.seat), head = this.bodies.me?.eye(), eye = head && head.y < seat[1] + 1.38 ? head.add(new THREE.Vector3(0, 0, 0.09)) : new THREE.Vector3(seat[0], seat[1] + 1.24, seat[2] + 0.1); // a body that is still sitting down would look out through the roof
-    const off = this.calm.distanceTo(eye); if (off > 0.6 || s.stood === -1) { this.calm.copy(eye); s.stood = 0; } if (off > 0.14) this.at.settling = true; else if (off < 0.015) this.at.settling = false; if (this.at.settling) this.calm.lerp(eye, 1 - Math.exp(-9 * dt)); if (r.kind === 'jet') { this.calm.x = seat[0] + 0.13; this.calm.z = seat[2] + 0.06; } this.at.eye.copy(this.calm);
+    for (const w of ['me', 'partner'] as const) { const b = this.bodies[w]; if (!b) continue; const mine = this.seated(w); if (w === 'partner') b.root.visible = mine && !!live.partner; if (!mine) continue; if (b.root.parent !== M) M.add(b.root); const within = !r.open && view !== 'sky', seat = flies && w === 'me' ? CAPTAIN : seatIn(r, rideOf(live.ride[w])!.seat, within), [x, y, z] = seat, look = w === 'me' ? this.at.look : 0.2 * Math.sin(now / 5200), pose = w === 'me' ? me.pitch : 0; b.update(dt, { x, z, yaw: 0, look, pitch: pose, speed: 0, talk: live.talk[w], rest: { kind: 'sit', at: [x, y + 0.45, z], yaw: 0 }, ground: y, clip: null }); if (r.own && rideOf(live.ride[w])!.seat === 0) this.grip(b, r, seat, within); else if (flies && w === 'me') this.grip(b, r, seat, within, true); }
+    const seat = flies ? CAPTAIN : seatIn(r, r.seat, !r.open && view !== 'sky'), head = this.bodies.me?.eye(), eye = head && head.y < seat[1] + 1.38 ? head.add(new THREE.Vector3(0, 0, 0.09)) : new THREE.Vector3(seat[0], seat[1] + 1.24, seat[2] + 0.1); // a body that is still sitting down would look out through the roof
+    const off = this.calm.distanceTo(eye); if (off > 0.6 || s.stood === -1) { this.calm.copy(eye); s.stood = 0; } if (off > 0.14) this.at.settling = true; else if (off < 0.015) this.at.settling = false; if (this.at.settling) this.calm.lerp(eye, 1 - Math.exp(-9 * dt)); if (flies) this.deck?.update(r, now); if (r.kind === 'jet' && !flies) { this.calm.x = seat[0] + 0.13; this.calm.z = seat[2] + 0.06; } this.at.eye.copy(this.calm); if (r.open && r.seat) this.at.eye.add(PILLION);
     // Once the body sits, the eye holds still. It used to sway with the sitting body, and the edge of the window with it.
     // Whoever looks out of a window leans towards it.
-    const lean = r.kind === 'jet' ? THREE.MathUtils.smoothstep(this.at.look, 0.55, 1.15) * (r.seat ? 0.34 : 0.2) : r.kind === 'bus' || r.kind === 'coach' ? THREE.MathUtils.smoothstep(this.at.look, 0.6, 1.2) * 0.12 : 0; this.at.eye.x += lean; this.at.eye.z += lean * 0.35;
-    const shake = r.going && !calmly.matches ? (r.kind === 'jet' ? (r.power > 0.5 && r.y < 4 ? 0.006 : 0.0012) : 0.003) : 0, tremble = shake * (Math.sin(now * 0.043) + Math.sin(now * 0.071 + 1));
-    M.position.set(r.x, r.y + tremble, r.z); M.rotation.set(r.pitch, r.yaw, r.roll, 'YXZ'); M.updateMatrix(); M.updateMatrixWorld(true);
+    const lean = flies ? 0 : r.kind === 'jet' ? THREE.MathUtils.smoothstep(this.at.look, 0.55, 1.15) * (r.seat ? 0.34 : 0.2) : r.kind === 'bus' || r.kind === 'coach' ? THREE.MathUtils.smoothstep(this.at.look, 0.6, 1.2) * 0.12 : 0; this.at.eye.x += lean; this.at.eye.z += lean * 0.35;
+    const shake = r.own ? (calmly.matches ? 0 : 0.0015 * Math.min(1, Math.abs(wheel.v) / 8) + 0.03 * wheel.bump) : r.going && !calmly.matches ? (r.kind === 'jet' ? (r.power > 0.5 && r.y < 4 ? 0.006 : 0.0012) : 0.003) : 0, tremble = shake * (Math.sin(now * 0.043) + Math.sin(now * 0.071 + 1));
+    M.position.set(r.x, r.y + tremble, r.z); M.rotation.set(-r.pitch, r.yaw, r.roll, 'YXZ'); M.updateMatrix(); M.updateMatrixWorld(true);
     camera.position.copy(this.at.eye).applyMatrix4(M.matrix); camera.quaternion.setFromEuler(new THREE.Euler(me.pitch, this.at.look + Math.PI, 0, 'YXZ')).premultiply(M.quaternion); this.lens(68);
-    Object.assign(me, { x: r.x, y: Math.max(0, r.y), z: r.z, yaw: r.yaw, speed: 0 }); me.look = wrap(r.yaw + this.at.look); sendMove(now);
+    Object.assign(me, { x: r.x, y: r.own ? Math.max(-0.5, Math.min(0.5, r.y)) : Math.max(0, r.y), z: r.z, yaw: r.yaw, speed: 0 }); me.look = wrap(r.yaw + this.at.look); sendMove(now);
   }
-  private at = { look: 0, eye: new THREE.Vector3(), settling: true };
+  /** Hands where they belong while driving: on the bars, or on the wheel. */
+  private grip(b: Body, r: Ride, seat: readonly [number, number, number], within: boolean, yoke = false): void {
+    const [x, y, z] = seat, bars = BARS[r.kind], t = clamp(r.steer, -0.5, 0.5), at = (side: number): [number, number, number] => { if (yoke) return [x + side * YOKE.wide * Math.cos(r.roll * 1.4), YOKE.up + 0.02 - side * YOKE.wide * Math.sin(r.roll * 1.4) * -1, z + YOKE.on - r.pitch * 0.25]; if (r.open && bars) { const [h, f, w] = bars; return [side * w * Math.cos(t), h - y, f - side * w * Math.sin(t)]; } const a = side * 1.25 - t * 1.6, bus = (within ? r.cabin : r.kind) === 'bus', R = bus ? 0.2 : 0.165, up = bus ? 0.98 : 0.82, on = bus ? 0.5 : 0.43; return [x + Math.sin(a) * R, up + Math.cos(a) * R * 0.75, z + on - Math.cos(a) * R * 0.35]; };
+    b.touch({ ...CALM, contacts: [{ hand: 'L', to: 'space', offset: at(1), curl: 0.8, elbow: [0.7, -0.6, -0.2], fingers: [-0.25, 0.1, 1], palm: [0, -1, 0.1] }, { hand: 'R', to: 'space', offset: at(-1), curl: 0.8, elbow: [-0.7, -0.6, -0.2], fingers: [0.25, 0.1, 1], palm: [0, -1, 0.1] }] }, 1, b, { x: 0, z: 0, yaw: 0 });
+  }
+  private at = { moved: 0, look: 0, eye: new THREE.Vector3(), settling: true };
   private other(now: number, dt: number, flats: readonly Flat[]): void {
     const p: Pose | null = get().partner ? partnerPose(now) : null, b = this.bodies.partner; live.partnerAt = now; live.partner = p; if (!b) return;
     if (this.ride && this.seated('partner')) return; if (b.root.parent !== this.scene.scene) this.scene.scene.add(b.root);
     const r = p && live.ride.partner ? rideNow(live.ride.partner, live.trip, live.zone, serverNow()) : null; b.root.visible = !!p && (!live.ride.partner || !!r && r.city === this.city && r.kind !== 'jet'); if (!p || !b.root.visible) return;
-    if (r) { const [x, y, z] = seatAt(r.kind, r.seat), sin = Math.sin(r.yaw), cos = Math.cos(r.yaw), X = r.x + x * cos + z * sin, Z = r.z - x * sin + z * cos; p.x = X; p.z = Z; b.update(dt, { x: X, z: Z, yaw: r.yaw, look: r.yaw, pitch: 0, speed: 0, talk: live.talk.partner, rest: { kind: 'sit', at: [X, r.y + y + 0.45, Z], yaw: r.yaw }, ground: r.y + y, clip: null }); return; }
+    if (r) { const [x, y, z] = seatIn(r, r.seat, false), sin = Math.sin(r.yaw), cos = Math.cos(r.yaw), X = r.x + x * cos + z * sin, Z = r.z - x * sin + z * cos; p.x = X; p.z = Z; b.update(dt, { x: X, z: Z, yaw: r.yaw, look: r.yaw, pitch: 0, speed: 0, talk: live.talk.partner, rest: { kind: 'sit', at: [X, r.y + y + 0.45, Z], yaw: r.yaw }, ground: r.y + y, clip: null }); return; }
     const m = live.pair; b.update(Math.min(dt, 0.1), { ...driveOut('partner', this.plan, flats, p), talk: m?.action.startsWith('kiss') ? 0 : live.talk.partner });
   }
   /** Hands find each other, and what is eaten or drunk sits in them. */
@@ -201,9 +234,9 @@ export class World {
   private look(view: string, dt: number): void {
     const { camera, sky, phone } = this, me = live.me, own = view === 'sky' || view === 'selfie' || (view === 'behind' && !this.ride); if (own) camera.layers.enable(HEAD_LAYER); else camera.layers.disable(HEAD_LAYER);
     if (view === 'sky') {
-      if (!sky.on) { Object.assign(sky, { on: 1, x: me.x - Math.sin(me.look) * (this.ride ? 0 : 26), z: me.z - Math.cos(me.look) * (this.ride ? 0 : 26), yaw: this.ride ? 0.6 : me.look, pitch: this.ride ? -0.28 : -0.62, high: this.ride?.kind === 'jet' ? 34 : this.ride ? 12 : 46 }); }
+      if (!sky.on) { Object.assign(sky, { on: 1, x: me.x - Math.sin(me.look) * (this.ride ? 0 : 26), z: me.z - Math.cos(me.look) * (this.ride ? 0 : 26), yaw: this.ride ? (this.ride.own ? 0 : 0.6) : me.look, pitch: this.ride ? -0.28 : -0.62, high: this.ride?.kind === 'jet' ? 34 : this.ride ? (this.ride.kind === 'bus' ? 22 : this.ride.open ? 4 : 7) : 46 }); }
       sky.yaw = wrap(sky.yaw - input.dx * 0.0021); sky.pitch = clamp(sky.pitch - input.dy * 0.0021, -1.5, 0.35); input.dx = input.dy = 0; const a = axis();
-      if (this.ride) { const r = this.ride, far = r.kind === 'jet' ? 30 + sky.high * 0.6 : 5 + sky.high * 0.5, yaw = r.yaw + sky.yaw, y = r.kind === 'jet' ? 4 : 1.2; sky.high = clamp(sky.high * (1 - a.z * dt), 4, 260); camera.position.set(r.x - Math.sin(yaw) * Math.cos(sky.pitch) * far, Math.max(1.2, r.y + y - Math.sin(sky.pitch) * far), r.z - Math.cos(yaw) * Math.cos(sky.pitch) * far); camera.lookAt(r.x, r.y + y, r.z); this.lens(60); return; }
+      if (this.ride) { const r = this.ride, far = r.kind === 'jet' ? 30 + sky.high * 0.6 : 5 + sky.high * 0.5, yaw = r.yaw + sky.yaw, y = r.kind === 'jet' ? 4 : 1.2; if (!r.own) sky.high = clamp(sky.high * (1 - a.z * dt), 4, 260); else if (!input.dx && atWheel()) sky.yaw *= Math.exp(-dt * Math.min(1.4, Math.abs(wheel.v) / 6)); camera.position.set(r.x - Math.sin(yaw) * Math.cos(sky.pitch) * far, Math.max(1.2, r.y + y - Math.sin(sky.pitch) * far), r.z - Math.cos(yaw) * Math.cos(sky.pitch) * far); camera.lookAt(r.x, r.y + y, r.z); this.lens(60); return; }
       const v = (6 + sky.high * 0.55) * (a.hurry || (a as { run?: boolean }).run ? 2.6 : 1) * dt, fx = Math.sin(sky.yaw), fz = Math.cos(sky.yaw), edge = this.plan.city.half + 500; sky.x = clamp(sky.x + (fx * a.z - fz * a.x) * v, -edge, edge); sky.z = clamp(sky.z + (fz * a.z + fx * a.x) * v, -edge, edge);
       const y = this.shown.y + (sky.high - this.shown.y) * (1 - Math.exp(-3.5 * dt)); this.shown.y = this.shown.on ? y : me.y + 1.6 + 6; this.shown.on = true; camera.position.set(sky.x, this.shown.y, sky.z); camera.rotation.set(sky.pitch, sky.yaw + Math.PI, 0, 'YXZ'); this.lens(62); return;
     }
@@ -238,7 +271,7 @@ export class World {
     const { renderer, camera, inside, scene } = this, near = camera.near, { light } = scene; inside.environment = scene.scene.environment; inside.environmentIntensity = scene.scene.environmentIntensity * 0.55; inside.environmentRotation.copy(scene.scene.environmentRotation); this.insideSun.color.copy(light.sun.color); this.insideSun.intensity = light.sun.intensity * 0.35; this.insideSun.position.copy(light.now.dir); this.insideSky.intensity = 0.5 + 0.4 * (1 - night);
     const r = this.ride!, seat = this.within, M = this.carrier; camera.near = 0.03; camera.far = 60; camera.updateProjectionMatrix();
     seat.projectionMatrix.copy(camera.projectionMatrix); seat.fov = camera.fov; seat.zoom = camera.zoom; M.matrixWorld.clone().invert().multiply(camera.matrixWorld).decompose(seat.position, seat.quaternion, seat.scale);
-    const them = this.streets.aboard(r.kind, this.crewOf(), [0, 1].map((k) => (SEATS[r.kind]?.[k] ?? 1)), seat); if (them) M.add(them);
+    const them = r.own ? null : this.streets.aboard(r.kind, this.crewOf(), [0, 1].map((k) => (SEATS[r.kind]?.[k] ?? 1)), seat); if (them) M.add(them);
     renderer.autoClear = false; if (r.cloud > 0.004) { const { uniforms: u } = this.mist.material; u.a!.value = r.cloud * 1.3; u.light!.value = 1 - 0.86 * night; u.time!.value = (performance.now() / 1000) % 600; this.mist.frustumCulled = false; renderer.render(this.mist, camera); }
     renderer.clearDepth(); renderer.render(inside, camera); renderer.autoClear = true; if (them) this.streets.group.add(them); camera.near = near; camera.far = 9500; camera.updateProjectionMatrix();
   }
@@ -247,12 +280,12 @@ export class World {
   private crewOf(): number { const id = rideOf(live.ride.me)?.id ?? ''; let h = 7; for (const c of id) h = (h * 31 + c.charCodeAt(0)) | 0; return Math.abs(h) % 100_000; }
   /** What the phone sees now, as a picture to keep. Upright for people, across for places. */
   snap(tall: boolean): string {
-    const { renderer, camera, canvas } = this; renderer.info.reset(); renderer.render(this.scene.scene, camera); if (this.ride) this.cabin(this.scene.light.now.night); const W = canvas.width, H = canvas.height, r = tall ? 3 / 4 : 4 / 3, h = Math.min(H, W / r) * 0.92, w = h * r, out = document.createElement('canvas'), big = Math.min(1100, Math.max(w, h)); out.width = Math.round(tall ? big * r : big); out.height = Math.round(tall ? big : big / r); const c = out.getContext('2d')!; c.imageSmoothingQuality = 'high'; c.drawImage(canvas, (W - w) / 2, (H - h) / 2, w, h, 0, 0, out.width, out.height); return out.toDataURL('image/jpeg', 0.86);
+    const { renderer, camera, canvas } = this; renderer.info.reset(); renderer.render(this.scene.scene, camera); if (this.ride && !this.ride.open) this.cabin(this.scene.light.now.night); const W = canvas.width, H = canvas.height, r = tall ? 3 / 4 : 4 / 3, h = Math.min(H, W / r) * 0.92, w = h * r, out = document.createElement('canvas'), big = Math.min(1100, Math.max(w, h)); out.width = Math.round(tall ? big * r : big); out.height = Math.round(tall ? big : big / r); const c = out.getContext('2d')!; c.imageSmoothingQuality = 'high'; c.drawImage(canvas, (W - w) / 2, (H - h) / 2, w, h, 0, 0, out.width, out.height); return out.toDataURL('image/jpeg', 0.86);
   }
   /** What a picture of this place would be called. */
-  placeName(): string { const { plan } = this, me = live.me; if (this.ride) return this.ride.kind === 'jet' ? 'In the air' : `On the way, ${plan.city.name}`; if (this.city === HOME_CITY && me.y > 2 && onRoof(me.x, me.z, 1)) return 'On our roof'; if (this.unit) return `${this.unit.name}, ${plan.city.name}`; const mark = plan.marks.find((m) => Math.hypot(m.x - me.x, m.z - me.z) < m.r + 60); if (mark) return `${mark.name}, ${plan.city.name}`; if (this.city === HOME_CITY && Math.hypot(FRONT_DOOR.x - me.x, FRONT_DOOR.z - me.z) < 30) return 'In front of our house'; const u = unitsNear(plan, me, 8)[0]; return u ? `Near ${u.name}, ${plan.city.name}` : plan.city.name; }
+  placeName(): string { const { plan } = this, me = live.me; if (this.ride) return this.ride.kind === 'jet' ? 'In the air' : `On the way, ${plan.city.name}`; if (me.y > 2 && onRoof(me.x, me.z, 1)) return 'On our roof'; if (this.unit) return `${this.unit.name}, ${plan.city.name}`; const mark = plan.marks.find((m) => Math.hypot(m.x - me.x, m.z - me.z) < m.r + 60); if (mark) return `${mark.name}, ${plan.city.name}`; if (Math.hypot(FRONT_DOOR.x - me.x, FRONT_DOOR.z - me.z) < 30) return 'In front of our house'; const u = unitsNear(plan, me, 8)[0]; return u ? `Near ${u.name}, ${plan.city.name}` : plan.city.name; }
   get streetsNear() { return this.streets.near; }
   dispose(): void {
-    this.gone = true; cancelAnimationFrame(this.raf); for (const l of this.loads) l.abort(); for (const w of ['me', 'partner'] as const) { if (live.body[w] === this.given[w]) live.body[w] = this.home[w]; this.bodies[w]?.dispose(); } this.streets.dispose(); this.drops.dispose(); this.mist.geometry.dispose(); this.mist.material.dispose(); this.scene.dispose(); this.renderer.dispose(); this.renderer.forceContextLoss(); // a browser gives out only a few of these
+    this.gone = true; this.deck?.dispose(); cancelAnimationFrame(this.raf); for (const l of this.loads) l.abort(); for (const w of ['me', 'partner'] as const) { if (live.body[w] === this.given[w]) live.body[w] = this.home[w]; this.bodies[w]?.dispose(); } this.streets.dispose(); this.drops.dispose(); this.mist.geometry.dispose(); this.mist.material.dispose(); this.scene.dispose(); this.renderer.dispose(); this.renderer.forceContextLoss(); // a browser gives out only a few of these
   }
 }

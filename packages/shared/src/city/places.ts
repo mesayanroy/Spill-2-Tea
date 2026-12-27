@@ -1,4 +1,4 @@
-import { CITIES, HOME_CITY, isCity, type CityId } from './cities';
+import { CITIES, isCity, type CityId } from './cities';
 import { GATE, SHOP_H, YAW, cityPlan, depth, frontWidth, onLot, type Building, type Front, type Plan, type Rect } from './plan';
 import { dice, pick } from './rand';
 import { gateOf } from './street';
@@ -17,13 +17,20 @@ export const onRoof = (x: number, z: number, by = 0): boolean => ROOF.decks.some
 /** Where one stands after coming out of the gate, and where the front door is. */
 export const OUTSIDE_GATE = { x: GATE.x, z: 27, yaw: 0 } as const, FRONT_DOOR = { x: 41, z: 21.5 } as const;
 
+/** Our garage, east of the garden wall: its walls, the way out to the street, and where a vehicle stands in it. */
+export const GARAGE = { x0: 48.3, z0: 1.2, x1: 57.9, z1: 24.9, door: { x0: 49.3, x1: 56.9 }, high: 3.6, /** Where one stands inside, coming from the house. */ inside: { x: 53.1, z: 21.6 }, /** Where a vehicle waits after it has been taken out, nose to the street. */ out: { x: 53.1, z: 25.6, yaw: 0 } } as const;
+export const GARAGE_PLACES: readonly (P & { yaw: number; /** For two wheels only. */ small: boolean })[] = [
+  ...[4.6, 10.2].flatMap((z) => [50.1, 53.1, 56.1].map((x) => ({ x, z, yaw: 0, small: false }))), ...[49.2, 50.3, 51.4, 52.5].map((x) => ({ x, z: 15.2, yaw: 0, small: true })),
+];
+export const inGarage = (p: P, by = 0): boolean => p.x > GARAGE.x0 - by && p.x < GARAGE.x1 + by && p.z > GARAGE.z0 - by && p.z < GARAGE.z1 + by;
+
 /** A flat for sale: the top of a house of flats, with the terrace around it. */
-export type Flat = { id: string; city: CityId; name: string; kind: 'Studio' | 'Two rooms' | 'Three rooms' | 'Penthouse'; price: number; floor: number; /** Entrance in the street. */ door: P & { yaw: number }; /** The roof it stands on, the flat itself, and how high that is. */ roof: Rect; home: Rect; y: number; /** How far the terrace reaches in front of it. */ deck: number; front: Front };
+export type Flat = { id: string; city: CityId; name: string; kind: 'Studio' | 'Two rooms' | 'Three rooms' | 'Penthouse'; price: number; floor: number; /** Entrance in the street. */ door: P & { yaw: number }; /** The roof it stands on, the flat itself, and how high that is. */ roof: Rect; home: Rect; y: number; /** How far the terrace reaches in front of it. */ deck: number; front: Front; /** Coins a day, when its owner lets it. */ rent: number | null; /** In the row next to our own house. Its owner wants to be asked first. */ beside: boolean };
 const flats = new Map<CityId, Flat[]>();
 const SIZE = { Studio: [6.4, 5.4], 'Two rooms': [8.4, 6.4], 'Three rooms': [10.4, 7.4], Penthouse: [12.8, 8.6] } as const;
 /** The part of a building that is highest and still big enough to live on. */
 export const roofOf = (b: Building) => b.parts.filter((p) => p.shape === 'box' && p.style !== 'plain' && !p.filler).sort((p, q) => q.y1 - p.y1)[0];
-/** Ten homes in each city, from a studio to a penthouse. The same list for everybody. */
+/** Ten homes in each city, from a studio to a penthouse, and two beside our own. The same list for everybody. */
 export function flatsIn(id: CityId): Flat[] {
   const hit = flats.get(id);
   if (hit) return hit;
@@ -34,12 +41,16 @@ export function flatsIn(id: CityId): Flat[] {
     for (const b of plan.block(i, j).buildings) { const r = roofOf(b); if (b.kind === 'flats' && b.walled && r && frontWidth(r, b.front) > 10 && depth(r, b.front) > 11) found.push({ b, d: d + 500 * dice(seed, i, j, 21) }); }
   }
   const kinds = ['Studio', 'Two rooms', 'Studio', 'Three rooms', 'Two rooms', 'Penthouse', 'Two rooms', 'Three rooms', 'Studio', 'Penthouse'] as const, base = { Studio: 900, 'Two rooms': 1800, 'Three rooms': 3200, Penthouse: 6500 };
-  const list = found.sort((a, b) => a.d - b.d).slice(0, kinds.length).map(({ b }, n): Flat => {
-    const r = roofOf(b)!, W = frontWidth(r, b.front), D = depth(r, b.front), s = b.lot, kind = W > 13 || !['Three rooms', 'Penthouse'].includes(kinds[n]!) ? kinds[n]! : 'Two rooms', [w, d] = SIZE[kind], wide = Math.min(w, W - 2.4), u = (W - wide) / 2;
+  // Two more are in the row beside our own house.
+  const next = plan.block(plan.centre.i, plan.centre.j).buildings.filter((b) => { const r = roofOf(b); return b.kind === 'row' && b.front === 1 && r && frontWidth(r, 1) > 10 && depth(r, 1) > 11 && r.y1 > 5; }).sort((a, b) => Math.abs((a.lot.z0 + a.lot.z1) / 2 - 12) - Math.abs((b.lot.z0 + b.lot.z1) / 2 - 12)).slice(0, 2);
+  const list = [...found.sort((a, b) => a.d - b.d).slice(0, kinds.length).map(({ b }) => b), ...next].map((b, n): Flat => {
+    const beside = n >= kinds.length, wish = beside ? (n % 2 ? 'Studio' : 'Two rooms') : kinds[n]!;
+    const r = roofOf(b)!, W = frontWidth(r, b.front), D = depth(r, b.front), s = b.lot, kind = W > 13 || !['Three rooms', 'Penthouse'].includes(wish) ? wish : 'Two rooms', [w, d] = SIZE[kind], wide = Math.min(w, W - 2.4), u = (W - wide) / 2;
     // The flat looks over the street, with its terrace before it. Behind it the stairs of the house come up.
     const head = b.parts.find((q) => q.style === 'plain' && q.y0 >= r.y1 - 0.2), room = head ? { 0: r.z1 - head.z1, 1: r.x1 - head.x1, 2: head.z0 - r.z0, 3: head.x0 - r.x0 }[b.front] - 0.25 : D - 0.8, deep = Math.min(d, room - 3.3), ahead = Math.min(4.6, room - deep);
-    const g = gateOf(b), at = onLot(s, b.front, g.u, 0, g.u, 0), mid = { x: at.x0, z: at.z0 };
-    return { id: `flat:${b.id}`, city: id, name: `${pick(['Sunrise', 'Rain Tree', 'Two Lamps', 'Terrace', 'Swallow', 'River Wind', 'Paper Moon', 'Clay Pot', 'Blue Hour', 'Long Table'], ((n * 7 + seed) % 10) / 10)} House`, kind, price: Math.round((base[kind] * (0.9 + 0.35 * dice(seed, n, 22)) * (core.r > 500 ? 1.15 : 0.85)) / 50) * 50, floor: b.floors, door: { ...mid, yaw: YAW[b.front] }, roof: { x0: r.x0, z0: r.z0, x1: r.x1, z1: r.z1 }, home: onLot(r, b.front, u, ahead, u + wide, ahead + deep), y: r.y1, front: b.front, deck: ahead - 0.3 };
+    const u0 = beside ? 0.75 : gateOf(b).u, at = onLot(s, b.front, u0, 0, u0, 0), mid = { x: at.x0, z: at.z0 };
+    const price = Math.round((base[kind] * (0.9 + 0.35 * dice(seed, n, 22)) * (core.r > 500 ? 1.15 : 0.85)) / 50) * 50;
+    return { id: `flat:${b.id}`, city: id, name: beside ? `The ${n % 2 ? 'Lantern' : 'Neem Tree'} House, next door` : `${pick(['Sunrise', 'Rain Tree', 'Two Lamps', 'Terrace', 'Swallow', 'River Wind', 'Paper Moon', 'Clay Pot', 'Blue Hour', 'Long Table'], ((n * 7 + seed) % 10) / 10)} House`, kind, price, rent: beside || dice(seed, n, 23) < 0.6 ? Math.max(20, Math.round(price * 0.02 / 5) * 5) : null, beside, floor: b.floors, door: { ...mid, yaw: YAW[b.front] }, roof: { x0: r.x0, z0: r.z0, x1: r.x1, z1: r.z1 }, home: onLot(r, b.front, u, ahead, u + wide, ahead + deep), y: r.y1, front: b.front, deck: ahead - 0.3 };
   });
   flats.set(id, list);
   return list;
@@ -64,7 +75,7 @@ export function airportOf(id: CityId): Airport | null {
 }
 
 /** Where a stop for cabs, coaches or buses is. */
-export const cabStand = (id: CityId): P => (id === HOME_CITY ? { x: 58, z: 27 } : { x: 34, z: 27 });
+export const cabStand = (_: CityId): P => ({ x: 34, z: 27 });
 /** The station for coaches to the other cities of the state. */
 export function coachStation(p: Plan): (P & { yaw: number }) | null { const u = p.campusFor('station'); return u && { ...u.door, yaw: YAW[u.front] }; }
 /** Where somebody stands who has just come to a city, by whatever way. */

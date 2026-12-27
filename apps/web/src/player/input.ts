@@ -8,6 +8,8 @@ import { live } from '../world';
 
 const keys = new Set<string>();
 export const input = { dx: 0, dy: 0, /** The thumb on the glass: which way, and how far out. */ stick: null as { x: number; z: number; hurry: boolean; slow: number } | null, /** Running with the thumb: from the button until the thumb rests. */ run: false, /** When a jump was asked for. */ hop: 0 };
+/** Whether a key is held down right now, for what is not walking. */
+export const down = (code: string): boolean => !still() && keys.has(code);
 const typing = () => /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName ?? '');
 const still = () => !!get().panel || !!wheel.now;
 
@@ -44,7 +46,7 @@ const TAP = 280;
 
 export function bindInput(canvas: HTMLElement, onVoice: () => void): () => void {
   let held = 0, pressed = 0, space = 0;
-  const down = (e: KeyboardEvent) => {
+  const press_ = (e: KeyboardEvent) => {
     if (typing()) return;
     const s = get();
     if (!s.panel && !wheel.now && (e.code === 'KeyX' || e.code === 'Escape') && finder.key?.(e.code)) return;
@@ -54,7 +56,7 @@ export function bindInput(canvas: HTMLElement, onVoice: () => void): () => void 
     if (s.asked && (e.code === 'KeyY' || e.code === 'KeyN')) { wish('answer', { id: s.asked.id, yes: e.code === 'KeyY' }); set({ asked: null }); return; }
     const digit = /^Digit([1-9])$/.exec(e.code);
     if (wheel.now && digit) { choose(Number(digit[1]) - 1); return; }
-    if ((s.panel === 'map' && e.code === 'KeyM') || (s.panel === 'leave' && e.code === 'KeyL') || (s.panel === 'remote' && e.code === 'KeyF')) { set({ panel: null }); return; }
+    if ((s.panel === 'map' && e.code === 'KeyM') || (s.panel === 'leave' && e.code === 'KeyL') || (s.panel === 'remote' && e.code === 'KeyF') || (s.panel === 'phone' && e.code === 'KeyP')) { set({ panel: null }); return; }
     if (s.panel) return;
     if (finder.key?.(e.code)) { e.preventDefault(); keys.clear(); return; } // the phone and the view from above, out in the city
     if (inGame()) { if (e.code === 'Space') { e.preventDefault(); if (myTurn()) hold(); else guardTo('up'); } const way = ({ KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', KeyW: 'up', ArrowUp: 'up' } as const)[e.code as 'KeyA']; if (way) guardTo(way); if (way || e.code === 'Space' || e.code === 'KeyS' || e.code === 'ArrowDown') return; }
@@ -69,6 +71,7 @@ export function bindInput(canvas: HTMLElement, onVoice: () => void): () => void 
     if (e.code === 'KeyR') aiming.turn++;
     if (e.code === 'KeyV') onVoice();
     if (e.code === 'KeyM') { unlock(); keys.clear(); set({ panel: 'map' }); }
+    if (e.code === 'KeyP' && !s.zone) { unlock(); keys.clear(); set({ panel: 'phone', app: '' }); }
     if (e.code === 'KeyL') { unlock(); keys.clear(); set({ panel: 'leave' }); }
     if (e.code === 'KeyF' && !s.zone) { const near = setHere(); if (near) { unlock(); keys.clear(); set({ panel: 'remote', remote: near }); } else tell('The remote works in the living room and in the ball room.'); }
     if (e.code === 'KeyH') set({ help: !s.help });
@@ -91,11 +94,11 @@ export function bindInput(canvas: HTMLElement, onVoice: () => void): () => void 
   };
   const lock = () => set({ locked: document.pointerLockElement === canvas });
   const click = () => { if (wheel.now) { if (wheel.now.picked >= 0) choose(wheel.now.picked); else closeWheel(); return; } if (!document.pointerLockElement && !get().touch) void Promise.resolve(canvas.requestPointerLock()).catch(() => {}); };
-  addEventListener('keydown', down); addEventListener('keyup', up); addEventListener('blur', blur);
+  addEventListener('keydown', press_); addEventListener('keyup', up); addEventListener('blur', blur);
   document.addEventListener('mousemove', move); document.addEventListener('pointerlockchange', lock);
   canvas.addEventListener('click', click); addEventListener('mousedown', mouse); addEventListener('mouseup', mouse);
   return () => {
-    removeEventListener('keydown', down); removeEventListener('keyup', up); removeEventListener('blur', blur);
+    removeEventListener('keydown', press_); removeEventListener('keyup', up); removeEventListener('blur', blur);
     document.removeEventListener('mousemove', move); document.removeEventListener('pointerlockchange', lock);
     canvas.removeEventListener('click', click); removeEventListener('mousedown', mouse); removeEventListener('mouseup', mouse); keys.clear(); clearTimeout(held); closeWheel();
   };

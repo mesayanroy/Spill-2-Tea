@@ -30,14 +30,18 @@ One house for two people who live apart, in a 3D city they can walk out into..
 | **Out in the city** | | |
 | Go out, or up to the roof | `E` at the front door | The yellow button at the front door |
 | Change the view: my eyes, behind me, from above | `G`, or the switch at the bottom left | View |
-| Phone: camera, selfie, photos, cabs, tickets, homes, wallet | `P` | Phone |
+| Phone: news, tasks, bank, jobs, garage, cabs, tickets, homes, camera | `P`, also at home | Phone |
+| Drive | `W` `A` `S` `D`, `Space` brakes | Left thumb, Brake |
 | Higher and lower from above, nearer and further from behind | Mouse wheel | Higher, Lower |
 | Go home at once | `L` | The open door at the top left |
 | Help | `H` | |
 
 ## The city
-The front door leads into Kolkata. There are 34 kinds of places to walk into: cafés, restaurants, shops, a hospital, a cinema, a bank, a post office. Each of you pays with your own coins.
-You can buy a flat with a terrace, ride taxis, autos and buses, take pictures together, and fly from the airport to Dehradun, Bengaluru and Hyderabad. Coaches go on to Haridwar and Rishikesh.
+The front door leads into Kolkata, Haridwar, Dehradun, Rishikesh, Bengaluru or Hyderabad, and the same house stands in each. There are 34 kinds of places to walk into: cafés, restaurants, shops, a hospital, a cinema, a bank, a post office. Each of you pays with your own coins.
+You can rent or buy a flat with a terrace, buy a bike or a car and keep it in the garage, work as a courier or a pilot, put coins into a deposit or a fund, ride taxis, autos and buses, take pictures together, and fly from the airport to Dehradun, Bengaluru and Hyderabad. Coaches go on to Haridwar and Rishikesh.
+Tasks pay from 100 to 2000 coins, for whoever likes them.
+
+Leaving the room for good is under `L`. While one of you is still in the home, the other can come back. Once both have left, the home and everything in it is gone.
 How it is made: [docs/CITY.md](docs/CITY.md).
 
 ## Run it

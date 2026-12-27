@@ -34,6 +34,15 @@
 | Ways of looking, outside only: my eyes, behind me, from above, from my seat or from outside while riding, phone camera and selfie | `e2e/city.spec.ts`, `e2e/live.spec.ts`, photographs on laptop, tablet and phone sizes |
 | A first page on which scrolling turns the drawn plan into the city | `e2e/city.spec.ts`, photographs |
 | The rules of the city hold against attacks: money, two things at once, leaving in the middle, a database that fails once | `apps/server/test/outside-attack.test.ts`, 47 tests |
+| Out of the front door into any of the six cities, with the same house in each. A tap on `E` opens the list, holding it a ring | `e2e/means.spec.ts`, photographs |
+| Every landmark built by hand after the real one: 15 in six cities, from Victoria Memorial and Har Ki Pauri to Charminar and Lakshman Jhula (`engine/landmarks.ts`) | Photographs of each, looked at. Not measured against drawings of the real ones |
+| Banks to walk into: an account, fixed deposits, two funds, everything back at any time | `e2e/means.spec.ts`, `apps/server/test/means.test.ts` |
+| Own bikes and cars from showrooms, driven with keys or the left thumb, a seat for the other, a garage beside the house with ten places | `e2e/means.spec.ts` (bicycle); motorbike, cruiser for two, saloon and touch by script with photographs. Not driven: hatchback, SUV, van, scooter of one's own |
+| 27 tasks for 100 to 2000 coins, paid to both. They wait on the phone and on the map | Server tests; six of them finished in a browser |
+| Work: courier, taxi, bus, guide, pilot (with an exam and a cockpit), to search on the phone | Courier with a delivery, and a pilot's flight with all six actions, in a browser. Taxi and bus driven towards their first stop only. Guide only in server tests |
+| Renting and buying flats, and asking the owner of the two next door | Next door asked, answered, rented and entered in a browser; the rest server tests |
+| News of all of it on the phone, with a count on its button | Photographs, server tests |
+| Leaving for good: one may come back while the other is still a member, and once both have left the home and all in it is deleted | `e2e/means.spec.ts`, server tests |
 
 ## Performance
 1080p production build, AMD Radeon integrated graphics (Ryzen 7 5800H), one player, furnished house (`scripts/perf.ts`):
@@ -58,6 +67,8 @@ Everything is compiled and uploaded behind the loading screen (`scene/Warmup.tsx
 ## Known problems
 - The city was tried on this laptop with emulated phones and a tablet, never on a real phone.
 - The two share one ride at a time, in all cities together.
+- A vehicle cannot be sold again. How somebody drives is checked for speed and distance on the server, not for walls or traffic.
+- In a taxi or a car one sees the wheel but not one's own hands.
 - The server does not check walls in the city, only speed, height and places. A changed client could walk through a wall, for itself only.
 - If the database fails between paying a postcard and writing it, 6 coins are lost.
 - Most street faces are European, because the free library has few others.
@@ -102,7 +113,7 @@ Everything is compiled and uploaded behind the loading screen (`scene/Warmup.tsx
 - Game server: Vercel Sandbox `house-server` in Mumbai (bom1), port 2567. It runs the TypeScript directly, and PGlite writes to `/vercel/data/pg` on its saved disk. `api/house.ts` wakes it up when somebody opens the site.
 - It is put to sleep every 45 minutes. Players see "Reconnecting" and are back by themselves after about 11 seconds.
 - The free plan has monthly limits: 5 hours of computing, 420 GB-hours of memory, 20 GB of traffic. When one is used up, the server rests until the next month; nothing is billed. For steady use take a small server that is always on.
-- The homes exist only on that disk. Each update keeps a copy beside them (`/vercel/data/pg-before-009`), on the same disk. There is no backup elsewhere until a real database is connected (`docs/DATABASE.md`).
+- The homes exist only on that disk. Each update keeps a copy beside them (`/vercel/data/pg-before-010`), on the same disk. There is no backup elsewhere until a real database is connected (`docs/DATABASE.md`).
 
 ## Next
 Gate 4, in this order: sounds of rain, doors and water, levels and milestones, the other jobs, house rules (automation), recipe book, photo frames, onboarding, the landing page story.

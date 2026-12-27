@@ -9,6 +9,7 @@ export type Trip = {
   id: string; kind: TripKind; city: CityId; to: CityId; /** Who called for it and pays. */ by: string; name: string; fare: number;
   /** Cab and auto: from where to where. */ x0: number; z0: number; x1: number; z1: number;
   /** When it is there to get into, when it sets off (0 while nobody has got in), and how long it is on the way, all in milliseconds. */ comes: number; at: number; ms: number;
+  /** Whoever of the two flies the plane, when one does. */ pilot?: string;
 };
 /** "trip/seat" as a player carries it, or "bus:number/seat" for a city bus, which nobody has to call. */
 export const rideOf = (ride: string): { id: string; seat: number; bus: number | null } | null => { if (!ride) return null; const [id = '', seat = '0'] = ride.split('/'); return { id, seat: Number(seat), bus: id.startsWith('bus:') ? Number(id.slice(4)) : null }; };

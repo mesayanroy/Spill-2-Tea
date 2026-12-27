@@ -137,8 +137,8 @@ test('the plan, the remote, running, jumping and a voice chat on the published s
   await photo(a, 'live-14-score'); await a.keyboard.press('x'); await Promise.all([free(a), free(b)]);
 
   // Out of the front door, a look at another home, and back to this one.
-  await b.getByRole('button', { name: 'Leave the house' }).tap(); await photo(b, 'live-15-leave'); await b.getByRole('button', { name: 'Leave', exact: true }).tap();
-  await expect(b.getByRole('heading', { name: 'You have left the house' })).toBeVisible(); await expect(a.getByTestId('partner')).toHaveText('Ben is asleep'); await photo(b, 'live-16-left');
+  await b.getByRole('button', { name: 'Leave the house' }).tap(); await photo(b, 'live-15-leave'); await b.getByRole('button', { name: 'Take a break' }).tap();
+  await expect(b.getByRole('heading', { name: 'You are taking a break' })).toBeVisible(); await expect(a.getByTestId('partner')).toHaveText('Ben is asleep'); await photo(b, 'live-16-left');
   await b.getByRole('button', { name: 'Open another home' }).tap(); await expect(b.getByRole('button', { name: 'I have a room code' })).toBeVisible(); await photo(b, 'live-17-another');
   await b.getByRole('button', { name: 'Back to the home of Ben and Asha' }).tap(); await inside(b); await expect(b.getByTestId('partner')).toHaveText('Asha is home'); await expect(a.getByTestId('partner')).toHaveText('Ben is home');
 });
@@ -149,8 +149,8 @@ test('out into the city on the published site, one on a laptop and one on a phon
   const a = await open(browser), b = await open(browser, 'lite', undefined, { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
   await fill(a, 'Asha', 'Female_Adult_08'); await inside(a);
   await fill(b, 'Ben', 'Male_Adult_08', (await a.getByTestId('code').textContent())!); await a.getByRole('button', { name: 'Let them in' }).click(); await inside(b); await b.getByRole('button', { name: 'Got it' }).tap();
-  await walkTo(a, 41, 20.2); await pick(a, 'e', [41, 21.4, 1.4], 'Go out into the city'); await outside(a); await expect(b.getByTestId('partner')).toHaveText('Asha is out in Kolkata');
-  await walkTo(b, 41, 20.2); await face(b, 41, 21.4, 1.4); await b.getByRole('button', { name: 'Use', exact: true }).tap(); await outside(b); await expect(b.getByTestId('partner')).toHaveText('Asha is here with you'); await photo(b, 'live-21-gate');
+  await walkTo(a, 41, 20.2); await pick(a, 'e', [41, 21.4, 1.4], 'Kolkata'); await outside(a); await expect(b.getByTestId('partner')).toHaveText('Asha is out in Kolkata');
+  await walkTo(b, 41, 20.2); await face(b, 41, 21.4, 1.4); await b.getByRole('button', { name: 'Use', exact: true }).tap(); await b.getByRole('button', { name: 'Go out into Kolkata' }).tap(); await outside(b); await expect(b.getByTestId('partner')).toHaveText('Asha is here with you'); await photo(b, 'live-21-gate');
   console.log(`in the street, laptop: ${await speed(a)}. phone size: ${await speed(b)}`);
 
   // A walk to the café on the corner, and a coffee on Asha.

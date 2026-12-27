@@ -66,6 +66,7 @@ const NONE: Now = { use: '', thing: '', more: false, who: '', turn: false, game:
 /** Every action of the game for thumbs. What a button does is written on it. */
 export function Touch() {
   const { zone, view, ride, cityReady, touch, panel, chatOpen, commanding, moment, busy, seated, waiting, asked, cooking, pet, partner, ready, help, unread } = useStore();
+  const news = useStore((s) => s.life?.notices.filter((n) => n.fresh).length ?? 0), driving = ride.startsWith('own:') && ride.endsWith('/0');
   const [now, setNow] = useState(NONE), [full, setFull] = useState(!!document.fullscreenElement);
   useEffect(() => { const f = () => { setFull(!!document.fullscreenElement); }; document.addEventListener('fullscreenchange', f); return () => { document.removeEventListener('fullscreenchange', f); }; }, []);
   useEffect(() => (touch ? stayAwake() : undefined), [touch]);
@@ -90,7 +91,7 @@ export function Touch() {
         <Key code="KeyB" name="Your things">Things</Key>
         <Key code="KeyT" name="Chat">{unread ? `${unread} new` : 'Chat'}</Key>
         <Key code="KeyM" name="Map" />
-        {zone && <><Key code="KeyP" name="Phone" /><Key code="KeyG" name="View"><small>View</small>{(ride ? RIDING : VIEWS).find((v) => v.id === view)?.name ?? 'My eyes'}</Key></>}
+        <Key code="KeyP" name="Phone">{news ? `Phone ${news}` : 'Phone'}</Key>{zone && <><Key code="KeyG" name="View"><small>View</small>{(ride ? RIDING : VIEWS).find((v) => v.id === view)?.name ?? 'My eyes'}</Key></>}
         {pet && !zone && <Key code="KeyC" name={`Talk to ${pet.name}`}>{pet.name}</Key>}
         <Key code="KeyL" name={zone ? 'Go home' : 'Leave the house'}><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden><path d="M13 4H5v16h8M10 12h10M16 8l4 4-4 4" fill="none" stroke="currentColor" strokeWidth="2.2" /></svg></Key>
         {!full && canFill() && <button type="button" className="key" onClick={() => void fillScreen()} aria-label="Full screen"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" fill="none" stroke="currentColor" strokeWidth="2.4" /></svg></button>}
@@ -103,11 +104,12 @@ export function Touch() {
         {!act && now.use && <Key code="KeyE" name="Use" className="main"><small>{now.thing}</small>{now.use}{now.more && <small>hold for more</small>}</Key>}
         {now.game === 'dive' && <><Key code="KeyA" name="Dive left" className="wide">Dive left</Key><Key code="KeyW" name="Jump" className="wide">Jump</Key><Key code="KeyD" name="Dive right" className="wide">Dive right</Key></>}
         {!space && !act && now.legs && <Key code="Space" name={now.legs} className="legs" />}
+        {driving && <Key code="Space" name="Brake" className="big" />}
         {space && <Key code="Space" name={space} className="main big" />}
       </div>
       {help && (
         <div className="thumbs" role="dialog" aria-label="How to play">
-          <p><b>Left thumb</b> walks. Push further to hurry, or press <b>Run</b>.</p><p><b>Right thumb</b> looks around. Tap a thing to look at it. <b>Map</b> shows the way from any place to any other. {zone ? <><b>Phone</b> has the camera, cabs and tickets, and <b>View</b> goes from your own eyes to behind you, to high above the city.</> : 'The open door beside it leaves the house. At the front door you can step out into the city.'}</p><p>The button on the right does what it says. <b>Hold</b> it for more.</p>
+          <p><b>Left thumb</b> walks. Push further to hurry, or press <b>Run</b>.</p><p><b>Right thumb</b> looks around. Tap a thing to look at it. <b>Map</b> shows the way from any place to any other. {zone ? <><b>Phone</b> has the camera, cabs and tickets, and <b>View</b> goes from your own eyes to behind you, to high above the city.</> : 'The open door beside it leaves the house. At the front door you choose which city lies outside.'}</p><p>The button on the right does what it says. <b>Hold</b> it for more.</p>
           <p className="choices"><button type="button" className="primary" onClick={() => { set({ help: false }); }}>Got it</button>{!full && canFill() && <button type="button" onClick={() => { set({ help: false }); void fillScreen(); }}>Play full screen</button>}</p>
         </div>
       )}

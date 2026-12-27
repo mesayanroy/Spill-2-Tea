@@ -1,7 +1,7 @@
 import { Room, type Client, type Deferred } from '@colyseus/core';
 import { schema, t, type SchemaType } from '@colyseus/schema';
 import {
-  ASK_RANGE, ASK_SECONDS, CODE_REPLACED, ChatMsg, EXIT_SEC, HURRY_SPEED, LOW_MOOD, MOODS, MoveMsg, OBJECTS, PAIRS, POSES, REACH, RECIPES, STOVE, DRIVE, HANG, itemById, misplaced, spotPrint, RECONNECT_SECONDS, NAP_SECONDS, VERBS, Wish,
+  ASK_RANGE, ASK_SECONDS, CODE_REPLACED, ChatMsg, DriveMsg, EXIT_SEC, HURRY_SPEED, LOW_MOOD, MOODS, MoveMsg, OBJECTS, PAIRS, POSES, REACH, RECIPES, STOVE, DRIVE, HANG, itemById, misplaced, spotPrint, RECONNECT_SECONDS, NAP_SECONDS, VERBS, Wish,
   COATS, DOINGS, GAMES, rainsAt, SCORES, WIND_UP, flightOf, isGame, standOf, type GameId, type GameView, type ShootMsg, MAX_RULES, doing, freeNear, isPair, parse, mealQuality, moveAllowed, objectById, reach, roleSpot, roomAt, spotOf, standingPlace, toHouse,
   TRAINS, type Meet, PhotoMsg, RoamMsg, SETS, SET_IDS, SPEECH_MAX, SignalMsg, heightAllowed, setOf, stationOf, type SetId,
   type Asked, type ChatLine, type DoingId, type Doorstep, type FloorSpot, type HouseObject, type NoteRead, type PairId, type ThingKind, type PairView, type Placed, type Event as PetEvent, type PetCard, type PetNeeds, type PetSays, type VerbId, type WishName, type WishOf,
@@ -27,8 +27,11 @@ export const Player = schema({
   voice: t.boolean().default(false),
   /** Out in the city: which one, where in it, on what seat, having what, and in what vehicle. At home `zone` is empty. */
   zone: t.string().default(''), cx: t.number().default(0), cy: t.number().default(0), cz: t.number().default(0), cyaw: t.number().default(0),
-  spot: t.string().default(''), having: t.string().default(''), ride: t.string().default(''), cleared: t.boolean().default(false),
+  spot: t.string().default(''), having: t.string().default(''), ride: t.string().default(''), cleared: t.boolean().default(false), /** The shift under way, as JSON. */ shift: t.string().default(''),
 }, 'Player');
+/** A vehicle of the two, or one lent for a job. In the garage `slot` is its place there and the rest means nothing. */
+export const Car = schema({ model: t.string().default(''), paint: t.number().default(0), owner: t.string().default(''), lent: t.string().default(''), slot: t.number().default(-1), city: t.string().default(''), x: t.number().default(0), z: t.number().default(0), yaw: t.number().default(0), speed: t.number().default(0), steer: t.number().default(0) }, 'Car');
+export type Car = SchemaType<typeof Car>;
 export type Player = SchemaType<typeof Player>;
 export const Thing = schema({ kind: t.string().default('gift'), what: t.string().default(''), place: t.string().default(''), by: t.string().default(''), to: t.string().default(''), dirty: t.boolean().default(false),
   /** Only for things on the floor or on a wall, where `place` is "floor". */
@@ -54,7 +57,7 @@ export const Game = schema({
   shotAt: t.number().default(0), aim: t.number().default(0), high: t.number().default(0), power: t.number().default(0),
   guard: t.string().default(''), guardAt: t.number().default(0), result: t.string().default(''), over: t.number().default(0),
 }, 'Game');
-export const HomeState = schema({ players: t.map(Player), things: t.map(Thing), pair: Pair, cook: Cook, game: Game, pet: PetState, on: t.map('boolean'), /** Station of the television, the speakers and the gramophone. */ tuned: t.map('string'), /** The cab, coach or plane they have called, as JSON, see `Trip`. */ trip: t.string().default(''), now: t.number().default(0),
+export const HomeState = schema({ players: t.map(Player), things: t.map(Thing), /** Their vehicles. */ cars: t.map(Car), pair: Pair, cook: Cook, game: Game, pet: PetState, on: t.map('boolean'), /** Station of the television, the speakers and the gramophone. */ tuned: t.map('string'), /** The cab, coach or plane they have called, as JSON, see `Trip`. */ trip: t.string().default(''), now: t.number().default(0),
   /** The house clock runs in the part of the world where the home was made. `rain` is now, `rainy` is whether it may rain at all. */
   tz: t.string().default('UTC'), rain: t.boolean().default(false), rainy: t.boolean().default(true) }, 'HomeState');
 export type HomeState = SchemaType<typeof HomeState>;
@@ -101,6 +104,7 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
 
     this.onMessage('move', (client, raw) => { this.move(client, raw); });
     this.onMessage('roam', (client, raw) => { this.roam(client, raw); });
+    this.onMessage('drive', (client, raw) => { this.drive(client, raw); });
     this.onMessage('photo', (client, raw) => { this.photo(client, raw); });
     this.onMessage('clock', (client, at: unknown) => { client.send('clock', { at, server: Date.now() }); });
     this.onMessage('stop', (client) => { this.stop(client.auth!.memberId); });
@@ -557,6 +561,7 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
   private async count(action: PairId, id: string, a: string, b: string, object: string, gift: string) {
     try {
       const care = PAIRS[action].care;
+      if (action === 'photo' && this.state.players.get(a)?.zone) this.outside.deed({ kind: 'photo', together: true });
       if (care) await HomeRoom.life.care(this.homeId, care, a, { together: true, key: id, needs: { ...doing(action)?.needs, mood: (doing(action)?.needs.mood ?? 0) + (care === 'comfort' ? 15 : 3) } });
       const forPet = doing(action)?.pet;
       if (forPet) await this.tend(forPet);
@@ -799,6 +804,14 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
     if (placed && m.n !== placed.n) { if (now - placed.at > 1500) this.place(id, { x: p.cx, z: p.cz, y: p.cy, yaw: p.cyaw, n: placed.n }); return; }
     if (!this.outside.roam(id, p, m, now)) this.putAt(id, p, { x: p.cx, z: p.cz });
   }
+  /** The same for whoever is at the wheel of something of their own. */
+  private drive(client: HomeClient, raw: unknown) {
+    const msg = DriveMsg.safeParse(raw), id = client.auth!.memberId, p = this.state.players.get(id); if (!msg.success || !p?.zone) return;
+    const m = msg.data, now = Date.now(), placed = this.placed.get(id), o = this.outside.garage.carOf(p); if (!o || o.seat) return;
+    p.look = m.look; p.pitch = m.pitch; p.t = m.t;
+    if (placed && m.n !== placed.n) { if (now - placed.at > 1500) this.place(id, { x: p.cx, z: p.cz, y: p.cy, yaw: p.cyaw, n: placed.n }); return; }
+    if (!this.outside.garage.drive(id, p, m, now)) this.place(id, { x: o.car.x, z: o.car.z, y: p.cy, yaw: o.car.yaw, n: (this.placed.get(id)?.n ?? 0) + 1 });
+  }
   /** A photograph for the other, in pieces. It is handed on, and nothing of it stays here. */
   private photo(client: HomeClient, raw: unknown) {
     const msg = PhotoMsg.safeParse(raw), id = client.auth!.memberId, now = Date.now(), sent = this.photos.get(id), a = sent && sent.until > now ? sent : { until: now + 60_000, parts: 0 };
@@ -815,6 +828,7 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
     moved: (id, p) => { this.outside.touch(id, Date.now()); this.place(id, p.zone ? { x: p.cx, y: p.cy, z: p.cz, yaw: p.cyaw, n: (this.placed.get(id)?.n ?? 0) + 1 } : { x: p.x, z: p.z, yaw: p.yaw, n: (this.placed.get(id)?.n ?? 0) + 1 }); },
     busy: (id) => this.inPair(id) || [this.question?.from, this.question?.to].includes(id), ask: (from, to, action, text, then) => { this.putQuestion(from, to, action, text, { then }); },
     keepNote: async (from, text) => { const place = 'fridge', id = await HomeRoom.life.note(this.homeId, from, text, place, false); this.putThing(id, { kind: 'note', what: '', place, by: from, to: this.partnerOf(from), dirty: false }); },
+    newCar: () => new Car(), moveOut: async (id) => { await HomeRoom.accounts.moveOut(this.homeId, id); this.clientOf(id)?.send('moved_out', {}); this.toPartner(id, 'partner_left', {}); await this.tellAll().catch(() => {}); },
     letGo: (id) => { if (this.inPair(id)) this.stop(id, true); },
     park: (id, item, by) => { this.putThing(id, { kind: 'item', what: item, place: 'floor', by, to: '', dirty: false, spot: DRIVE }); },
   });
@@ -885,6 +899,7 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
       await Promise.all(here.map(([id, p]) => this.savePlace(id, p)));
       this.low = new Set((await Promise.all(here.map(async ([id]) => ((await HomeRoom.life.view(this.homeId, id)).needs.mood < LOW_MOOD ? id : '')))).filter(Boolean));
       await this.petMinute();
+      await this.outside.tick(); await HomeRoom.accounts.stillHere(this.homeId);
       await this.tellAll();
     } catch (e) { console.error('the regular save failed:', (e as Error).message); }
   }
@@ -902,7 +917,7 @@ export class HomeRoom extends Room<{ state: HomeState; client: HomeClient }> {
   override async onJoin(client: HomeClient, _options: unknown, auth?: SeatAuth) {
     if (!auth?.memberId || auth.homeId !== this.homeId) throw new Error('not a member');
     const id = auth.memberId;
-    await HomeRoom.life.arrive(this.homeId, id);
+    await HomeRoom.life.arrive(this.homeId, id); if (await HomeRoom.accounts.isBack(id)) this.tellAll().catch((e: Error) => { console.error('the other was not told:', e.message); });
     let p = this.state.players.get(id);
     if (!p || p.asleep) {
       const was = p; p ??= new Player();

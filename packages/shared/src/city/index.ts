@@ -10,3 +10,6 @@ export * from './street';
 export * from './outside';
 export * from './solids';
 export * from './people';
+export * from './own';
+export * from './tasks';
+export * from './jobs';

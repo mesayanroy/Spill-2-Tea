@@ -80,7 +80,7 @@ export function Hud() {
       {!s.touch && !s.locked && !s.chatOpen && !s.panel && s.ready && <p className="hint">Click to look around</p>}
       {s.help && !s.panel && !s.touch && (
         <dl className="help" aria-label="Commands">
-          <dt>M</dt><dd>map: from where to where</dd><dt>L</dt><dd>leave the house</dd><dt>Front door</dt><dd>E: out into the city, or up to the roof</dd>
+          <dt>M</dt><dd>map: from where to where</dd><dt>P</dt><dd>phone: bank, tasks, jobs, news</dd><dt>L</dt><dd>leave the house</dd><dt>Front door</dt><dd>E: choose a city. Hold: garage, roof</dd>
           <dt>W A S D</dt><dd>walk</dd><dt>Mouse</dt><dd>look</dd><dt>Shift</dt><dd>hurry</dd>
           <dt>Space</dt><dd>jump, with W run</dd>
           <dt>E</dt><dd>use, hold for more</dd><dt>Q</dt><dd>your partner</dd><dt>X</dt><dd>stop, always</dd>
@@ -198,7 +198,7 @@ export function Asking() {
 }
 
 export function Note() {
-  const note = useStore((s) => s.note);
+  const note = useStore((s) => s.note); useEffect(() => { if (!note) return; const t = setTimeout(() => { set((s) => (s.note?.id === note.id ? { note: null } : {})); }, 5200); return () => { clearTimeout(t); }; }, [note]);
   return <div className="note" role="status">{note && <p key={note.id}>{note.text}</p>}</div>;
 }
 
@@ -233,12 +233,12 @@ export function Ring() {
 }
 
 export function Chat() {
-  const { chat, chatOpen, memberId, unread, touch } = useStore();
+  const { chat, chatOpen, memberId, unread, touch } = useStore(), news = useStore((s) => s.life?.notices.filter((n) => n.fresh).length ?? 0);
   const [text, setText] = useState('');
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [chat, chatOpen]);
   const send = (e: FormEvent) => { e.preventDefault(); if (text.trim()) say(text.trim()); setText(''); };
-  if (!chatOpen) return touch ? null : <div className="corner"><button className="mapbutton" onClick={() => { set({ panel: 'map' }); }}>Map <kbd>M</kbd></button><button onClick={() => { set({ panel: 'leave' }); }}>Leave <kbd>L</kbd></button><button className="chatbutton" onClick={() => set({ chatOpen: true, unread: 0 })}>{unread ? `${unread} new` : 'Chat'}</button></div>;
+  if (!chatOpen) return touch ? null : <div className="corner"><button className="mapbutton" onClick={() => { set({ panel: 'map' }); }}>Map <kbd>M</kbd></button><button onClick={() => { set({ panel: 'phone', app: '' }); }}>{news ? `Phone, ${news} new` : 'Phone'} <kbd>P</kbd></button><button onClick={() => { set({ panel: 'leave' }); }}>Leave <kbd>L</kbd></button><button className="chatbutton" onClick={() => set({ chatOpen: true, unread: 0 })}>{unread ? `${unread} new` : 'Chat'}</button></div>;
   return (
     <section className="chat" aria-label="Chat">
       <header><h2>Just the two of you</h2><button className="tomap" onClick={() => { set({ chatOpen: false, panel: 'map' }); }}>Map</button><button onClick={() => set({ chatOpen: false })} aria-label="Close chat">Close</button></header>

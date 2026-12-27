@@ -1,8 +1,8 @@
-import { cityPlan, depth, frontWidth, type Plan, type Rect } from './plan';
+import { cityPlan, depth, frontWidth, isGhat, type Plan, type Rect } from './plan';
 import type { CityId } from './cities';
 import { LOWER, ROOMS, ROOM_IDS } from '../house/plan';
-import { ROOF, TERMINAL, airportOf, flatsIn, type Flat } from './places';
-import { ROPE, flatSpots, onFlat } from './outside';
+import { GARAGE, ROOF, TERMINAL, airportOf, flatsIn, type Flat } from './places';
+import { PAURI, ROPE, flatSpots, onFlat } from './outside';
 import { footOf, isSolid, roomOf } from './rooms';
 import { solidsOf, type Solid } from './street';
 
@@ -61,18 +61,34 @@ export function placesSolid(p: Plan): Solid[] {
       case 'river_bridge': for (const s of [-1, 1]) at(-m.r - 26, s * 14, m.r + 26, s * 15); break;
       case 'rope_bridge': { const t = m.r - ROPE.inset, { wide: w, from, to, run } = ROPE; for (const s of [-1, 1]) { at(-t, s * w, t, s * (w + 0.15)); for (const e of [-1, 1]) at(e * t - 1.3, s * w, e * t + 1.3, s * 3.6); } for (const e of [-1, 1]) { at(e * (t + to), -w, e * (t + to + 0.15), w + run, -4, 13); at(e * (t + from - 0.15), w, e * (t + from), w + run, -4, 13); at(e * t, -w - 0.15, e * (t + to), -w); } break; }
       case 'ghats': break;
+      case 'holy_ghat': { // rails along the footbridges and around the island, open where they meet
+        const { island: i, bridge: b, clock: c, temples } = PAURI, t = 0.12;
+        for (const q of b.at) for (const s of [-1, 1]) at(-1.6, q + s * b.half - t / 2, i.x1, q + s * b.half + t / 2);
+        let from: number = -i.half; for (const q of [...b.at, i.half + b.half]) { at(i.x1 - t, from, i.x1, Math.min(i.half, q - b.half)); from = q + b.half; }
+        at(i.x0, -i.half, i.x0 + t, i.half); for (const s of [-1, 1]) at(i.x0, s * i.half - t / 2, i.x1, s * i.half + t / 2);
+        at(c.x - c.r, c.z - c.r, c.x + c.r, c.z + c.r); for (const q of temples) at(q.x - q.half, q.z - q.half, q.x + q.half, q.z + q.half);
+        break;
+      }
+      case 'hill_temple': at(-39, -39, 39, 26); at(-9, 26, 9, 33); break;
+      case 'tiered_temple': at(-17, -17, 17, 14.5); break;
+      case 'forest_institute': at(-56, -12, -7, 12); at(7, -12, 56, 12); at(-7, -12, 7, 4); for (const s of [-1, 1]) { at(s * 57 - 7, -26, s * 57 + 7, 14); at(s * 11 - 4, 12, s * 11 + 4, 16); } break;
+      case 'palace': at(-38, -14, 38, 14); at(-9, 13, 9, 19); break;
+      case 'lake_statue': at(-9, -9, 9, 9); break;
+      case 'fort': at(-50, -46, 50, 34); for (const s of [-1, 1]) at(s * 30 - 21, 33, s * 30 + 21, 42); break;
     }
   }
   for (const w of p.areas) if (w.kind === 'river' || w.kind === 'lake') { // everything wet, except bridges, steps and landings
     const long = w.kind === 'river' ? 500 : 0, dry: Rect[] = [];
     if (long) {
       for (let k = 0; k < p.zs.length; k++) { const l = p.zs[k]!; if (p.segment(1, k, w.i0) === 'bridge') dry.push({ x0: w.x0 - 1, x1: w.x1 + 1, z0: l.at - l.half - l.walk + 0.2, z1: l.at + l.half + l.walk - 0.2 }); }
-      for (const m of p.marks) { if (m.kind === 'ghats') dry.push({ x0: m.x - 11.6, x1: w.x1 + 1, z0: m.z - m.r, z1: m.z + m.r }); if (m.kind === 'rope_bridge') { const t = m.r - ROPE.inset, z = m.z + ROPE.wide + ROPE.run; for (const e of [-1, 1]) dry.push(...[box(m.x + e * (t + 0.2), z, m.x + e * (m.r + 2), z + ROPE.landing), box(m.x + e * (t + ROPE.from), z - 3, m.x + e * (t + ROPE.to), z)]); } }
+      for (const m of p.marks) { if (isGhat(m.kind)) dry.push({ x0: m.x - 11.6, x1: w.x1 + 1, z0: m.z - m.r, z1: m.z + m.r }); if (m.kind === 'holy_ghat') { const { island: i, bridge: b } = PAURI; dry.push({ x0: m.x + i.x0, x1: m.x + i.x1, z0: m.z - i.half, z1: m.z + i.half }, ...b.at.map((q) => ({ x0: m.x + b.to - 1, x1: m.x + b.from, z0: m.z + q - b.half, z1: m.z + q + b.half }))); } if (m.kind === 'rope_bridge') { const t = m.r - ROPE.inset, z = m.z + ROPE.wide + ROPE.run; for (const e of [-1, 1]) dry.push(...[box(m.x + e * (t + 0.2), z, m.x + e * (m.r + 2), z + ROPE.landing), box(m.x + e * (t + ROPE.from), z - 3, m.x + e * (t + ROPE.to), z)]); } }
     }
     for (const r of minus({ x0: w.x0 - 0.3, x1: w.x1 + 0.3, z0: w.z0 - long, z1: w.z1 + long }, dry)) out.push({ ...r, y0: -6, y1: 1 });
   }
   out.push(...airportSolids(p.city.id));
-  if (p.city.id === 'kolkata') {
+  {
+    const g = GARAGE, t = 0.2; for (const [x0, z0, x1, z1] of [[g.x0, g.z0, g.x1, g.z0 + t], [g.x0, g.z0, g.x0 + t, g.z1], [g.x1 - t, g.z0, g.x1, g.z1], [g.x0, g.z1 - t, g.door.x0, g.z1], [g.door.x1, g.z1 - t, g.x1, g.z1]] as const) out.push(box(x0, z0, x1, z1, 0, g.high));
+    out.push(box(g.x1 - 1, 12.6, g.x1 - t, 17.6, 0, 1.1)); // the bench with the tools
     for (const id of ROOM_IDS) if (!LOWER.has(id)) for (const [x0, z0, x1, z1] of ROOMS[id]) out.push(box(x0 - 0.2, z0 - 0.2, x1 + 0.2, z1 + 0.2, 0, 2.9));
     const s = ROOF.stairs, l = ROOF.lantern, y = ROOF.y; out.push(box(l.x0, l.z0, l.x1, l.z1, y, y + 2), box(s.x1, s.z0, s.x1 + 0.08, s.z1, -4, 8), box(s.x0 - 0.08, ROOF.top, s.x0, s.z1 - 0.9, -4, 8), box(s.x0, s.z0 - 0.08, s.x1, s.z0, -4, 8));
     // Railings: every edge of the decks that is not the edge of another deck, or where the stairs arrive.

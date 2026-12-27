@@ -80,7 +80,7 @@ function roof(p: Pen, o: Building, roll: Roll) {
     if (roll() < 0.5) { const x = q.x0 + 1 + roll() * (w - 2), z = q.z0 + 1 + roll() * (d - 2); s.paint(0xdcdcd6, { rough: 0.5 }); s.bar([x, y, z], [x, y + 0.7, z], 0.03, 5); s.within(x, y + 0.85, z, roll() * 6, () => { const n = 10, c = s.vertex(0, 0, 0, 0, 0.5, 0.86); let last = 0; for (let k = 0; k <= n; k++) { const a = (k / n) * 6.283, v = s.vertex(Math.cos(a) * 0.45, Math.sin(a) * 0.4 + 0.1, 0.18 - Math.sin(a) * 0.2, 0, 0.5, 0.86); if (k) s.tri(c, last, v); last = v; } }); }
     if (roll() < 0.4 && w > 8) { const z = q.z0 + d * 0.5, x0 = q.x0 + 1.4, x1 = Math.min(q.x1 - 1.4, x0 + 5); s.paint(IRON, M.iron); for (const x of [x0, x1]) s.bar([x, y, z], [x, y + 1.9, z], 0.025, 4); s.bar([x0, y + 1.85, z], [x1, y + 1.85, z], 0.006, 3); for (let u = x0 + 0.2; u < x1 - 0.7; u += 0.8 + roll() * 0.3) { s.paint([0xc9574b, 0xf2efe6, 0x3f6d8a, 0xd9a441, 0x8a4a72][Math.floor(roll() * 5)]!, M.cloth); const l = 0.7 + 0.6 * roll(); s.quad([u, y + 1.85 - l, z], [u + 0.7, y + 1.85 - l, z], [u + 0.7, y + 1.85, z], [u, y + 1.85, z]); } }
   }
-  for (const q of o.parts) if (q.style === 'plain' && q.y0 > 2 && q.y1 - q.y0 < 4) { front(p, q, q.front); s.paint(shade(o.trim, 0.8), M.paint); s.box(-0.45, q.y0, 0, 0.45, q.y0 + 2.05, 0.05, 'dn'); }
+  if (!o.units.some((u) => u.kind === 'bank')) for (const q of o.parts) if (q.style === 'plain' && q.y0 > 2 && q.y1 - q.y0 < 4) { front(p, q, q.front); s.paint(shade(o.trim, 0.8), M.paint); s.box(-0.45, q.y0, 0, 0.45, q.y0 + 2.05, 0.05, 'dn'); }
 }
 /** Garden wall, gate, path and front door of a house or a block of flats. */
 function plot(p: Pen, o: Building, roll: Roll) {

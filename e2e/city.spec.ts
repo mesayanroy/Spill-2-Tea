@@ -19,7 +19,7 @@ test('the first page flies over the city and leads into the game', async ({ brow
 test('two people go out, have a coffee on one of them, take a taxi and go home', async ({ browser }) => {
   test.setTimeout(240_000);
   const { a, b } = await couple(browser);
-  for (const p of [a, b]) { await walkTo(p, 41, 20.2); await pick(p, 'e', [41, 21.4, 1.4], 'Go out into the city'); }
+  for (const p of [a, b]) { await walkTo(p, 41, 20.2); await pick(p, 'e', [41, 21.4, 1.4], 'Kolkata'); }
   await Promise.all([outside(a), outside(b)]); await expect(a.getByTestId('partner')).toHaveText('Ben is here with you'); await photo(a, 'city-01-gate');
   const before = await coins(a);
   await stroll(a, 41, 27.4); await stroll(b, 42.4, 27.4);
@@ -56,7 +56,7 @@ test('a flight: ticket, taxi, security, gate, and standing in another city', asy
   const p = await open(browser), port = airportOf('kolkata')!; await signIn(p); await fill(p, 'Asha', 'Female_Adult_01'); await inside(p);
   const wish = (name: string, what: unknown) => p.evaluate(([n, w]) => { (window as unknown as { s2t: { wish: (n: string, w: unknown) => void } }).s2t.wish(n as string, w); }, [name, what]);
   const go = async (x: number, z: number) => { await p.evaluate((at) => { (window as unknown as City).s2t.live.route = [at]; }, { x, z }); await expect.poll(async () => (await snap(p)).route, { timeout: 45_000 }).toBe(0); };
-  await walkTo(p, 41, 20.2); await pick(p, 'e', [41, 21.4, 1.4], 'Go out into the city'); await outside(p); await stroll(p, 41, 27.4);
+  await walkTo(p, 41, 20.2); await pick(p, 'e', [41, 21.4, 1.4], 'Kolkata'); await outside(p); await stroll(p, 41, 27.4);
   const before = await coins(p); await wish('ticket', { to: 'dehradun', by: 'flight', two: false, key: 'e2e-flight' }); await expect.poll(() => coins(p)).toBeLessThan(before);
   await wish('cab', { kind: 'cab', x: port.doors.x, z: port.doors.z + 6, name: 'Airport' }); await waits(p); await getIn(p); await p.getByRole('button', { name: 'Set off now' }).click(); await p.getByRole('button', { name: 'Arrive at once' }).click(); await riding(p, false);
   await stroll(p, port.doors.x, port.doors.z + 6); await go(port.doors.x, port.doors.z - 5); await go(port.security.x, port.security.z + 1.2);

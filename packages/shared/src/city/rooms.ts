@@ -3,14 +3,14 @@ import { PLACES, type PlaceKind } from './kinds';
 import { YAW, depth, frontWidth, onLot, type Rect, type Unit } from './plan';
 import { rolls } from './rand';
 
-export type FurnishKind = 'counter' | 'shelf' | 'display' | 'table' | 'round' | 'chair' | 'stool' | 'sofa' | 'bed' | 'desk' | 'board' | 'plant' | 'fridge' | 'machine' | 'mirror' | 'barber' | 'treadmill' | 'mat' | 'bench' | 'screen' | 'cinema' | 'altar' | 'exhibit' | 'books' | 'lamp' | 'rug' | 'cabinet' | 'model';
+export type FurnishKind = 'counter' | 'shelf' | 'display' | 'table' | 'round' | 'chair' | 'stool' | 'sofa' | 'bed' | 'desk' | 'board' | 'plant' | 'fridge' | 'machine' | 'mirror' | 'barber' | 'treadmill' | 'mat' | 'bench' | 'screen' | 'cinema' | 'altar' | 'exhibit' | 'books' | 'lamp' | 'rug' | 'cabinet' | 'model' | 'podium';
 /** A thing in a room: the middle of its base, which way it looks, and its size (wide, high, deep). */
 export type Furnish = { kind: FurnishKind; x: number; z: number; yaw: number; size: readonly [number, number, number]; tone: number };
 /** Where somebody sits, lies or stands. `at` is under the hips when sitting, under the feet when standing. */
 export type Spot = { id: string; pose: 'sit' | 'lie' | 'stand'; at: readonly [number, number, number]; yaw: number };
 export type Room = { items: Furnish[]; seats: Spot[]; staff: Spot[]; /** Where one stands to order. */ till: { x: number; z: number } };
 
-const SOLID: ReadonlySet<FurnishKind> = new Set(['counter', 'shelf', 'display', 'table', 'round', 'sofa', 'bed', 'desk', 'plant', 'fridge', 'machine', 'barber', 'treadmill', 'bench', 'altar', 'exhibit', 'books', 'cabinet', 'cinema', 'model']);
+const SOLID: ReadonlySet<FurnishKind> = new Set(['counter', 'shelf', 'display', 'table', 'round', 'sofa', 'bed', 'desk', 'plant', 'fridge', 'machine', 'barber', 'treadmill', 'bench', 'altar', 'exhibit', 'books', 'cabinet', 'cinema', 'model', 'podium']);
 export const isSolid = (k: FurnishKind): boolean => SOLID.has(k);
 /** The rectangle a thing stands on. Everything stands square to the walls. */
 export function footOf(f: Furnish): Rect { const turned = Math.abs(Math.sin(f.yaw)) > 0.7, [w, , d] = f.size, [a, b] = turned ? [d, w] : [w, d]; return { x0: f.x - a / 2, x1: f.x + a / 2, z0: f.z - b / 2, z1: f.z + b / 2 }; }
@@ -97,6 +97,11 @@ export function roomOf(unit: Pick<Unit, 'id' | 'kind' | 'front' | 'room'>): Room
       put('counter', mid - 1.2, D - 1.7, 0, 2.8, 1.1, 0.62); spot(out.staff, 'stand', mid - 1.2, D - 0.9, 0); till(mid - 1.2, D - 2.6); put('board', mid - 1.2, D - 0.05, 0, 1.8, 0.9, 0.05); put('rug', 2.2, 2.4, 0, 3, 0.012, 2.6);
       for (const v of [1.5, 3.4]) { put('sofa', 1, v, 1, 1.7, 0.8, 0.85); spot(out.seats, 'sit', 1, v - 0.4, 1, 0.44); spot(out.seats, 'sit', 1, v + 0.4, 1, 0.44); } put('round', 2.5, 2.45, 0, 0.7, 0.45, 0.7);
       put('bed', W - 1.4, D - 1.7, 0, 1.6, 0.55, 2.05); { const p = at(W - 1.75, D - 1.6); out.seats.push({ id: 'bed', pose: 'lie', at: [p.x, 0.57, p.z], yaw: turn(0) }); const q = at(W - 1.05, D - 1.6); out.seats.push({ id: 'bed2', pose: 'lie', at: [q.x, 0.57, q.z], yaw: turn(0) }); } put('lamp', W - 2.5, D - 0.5, 0, 0.3, 1.5, 0.3); put('plant', W - 0.5, 0.6, 0, 0.5, 1.7, 0.5);
+      break;
+    }
+    case 'showroom': { // what is for sale, each on a round of its own, and the desk behind them. `tone` is which one, see SHOWN in own.ts.
+      const wide = unit.kind === 'cars' ? 2.5 : 1.5, long = unit.kind === 'cars' ? 5 : 2.5; for (const [k, u] of [mid * 0.26, mid * 0.62, W - mid * 0.62, W - mid * 0.26].entries()) put('podium', u, unit.kind === 'cars' ? 4.2 : 3.6, 0, wide, 1.4, long, k);
+      put('desk', mid, D - 1.5, 0, 2.6, 1.02, 0.7); spot(out.staff, 'stand', mid, D - 0.75, 0); till(mid, D - 2.4); put('board', mid, D - 0.05, 0, 3.6, 1.1, 0.05); for (const u of [0.6, W - 0.6]) put('plant', u, D - 0.6, 0, 0.5, 1.8, 0.5);
       break;
     }
     default: {

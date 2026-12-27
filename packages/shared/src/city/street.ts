@@ -8,6 +8,8 @@ export type Thing = { kind: ThingKind; x: number; z: number; yaw: number; size: 
 export type Tree = 0 | 1 | 2 | 3 | 4;
 /** Street lamps stand at every multiple of this along a street, on both kerbs. */
 export const LAMP_EVERY = 26;
+/** From where to where our garage opens to the street. `GARAGE` in places.ts has the rest of it. */
+export const GARAGE_DOOR = [49.3, 56.9] as const;
 /** From the kerb to the middle of what stands along it. */
 export const KERB_ROW = 0.75;
 export const DOOR = { half: 0.75, high: 2.35 } as const;
@@ -31,16 +33,18 @@ export function thingsOf(p: Plan, b: Block): Thing[] {
   const hit = cache.get(b);
   if (hit) return hit;
   const out: Thing[] = [], { seed } = p.city, roll = rolls(seed, b.i, b.j, 40), busy = b.use === 'market' || b.use === 'offices' || b.use === 'towers', bare = b.use === 'works' || b.use === 'fields', put = (kind: ThingKind, at: { x: number; z: number }, yaw = 0, size = 1, tone = 0) => { out.push({ kind, ...at, yaw, size, tone }); };
+  /** The way out of our garage stays free. */
+  const drive = (s: Side, a: number) => p.isHome(b) && s.front === 0 && a > GARAGE_DOOR[0] - 1.5 && a < GARAGE_DOOR[1] + 1.5;
   if (b.use !== 'river' && b.use !== 'lake') for (const s of sidesOf(p, b)) {
     if (!s.open) continue;
     const yaw = YAW[s.front];
-    for (let a = Math.ceil((s.from + 6) / LAMP_EVERY) * LAMP_EVERY; a <= s.to - 6; a += LAMP_EVERY) put('lamp', s.at(a, KERB_ROW), yaw, s.avenue ? 1.25 : 1);
+    for (let a = Math.ceil((s.from + 6) / LAMP_EVERY) * LAMP_EVERY; a <= s.to - 6; a += LAMP_EVERY) if (!drive(s, a)) put('lamp', s.at(a, KERB_ROW), yaw, s.avenue ? 1.25 : 1);
     if (b.use === 'airport') continue;
     for (let n = Math.ceil((s.from + 5) / 6.5); n * 6.5 <= s.to - 5; n++) {
       const a = n * 6.5, on = n % 4;
       if (on === 0) continue; // a lamp stands here
-      const r = roll();
-      if (on === 2 ? r < (bare ? 0.5 : busy ? 0.72 : 0.95) : r < (bare ? 0.08 : busy ? 0.16 : 0.5)) put('tree', s.at(a + (roll() - 0.5) * 1.4, KERB_ROW + 0.15), roll() * 6.28, (s.avenue ? 1 : 0.8) * (0.75 + 0.4 * roll()), species(p, roll(), true));
+      const r = roll(), clear = drive(s, a);
+      if (clear) { if (on === 2 ? r < 0.95 : r < 0.5) { roll(); roll(); roll(); roll(); } } else if (on === 2 ? r < (bare ? 0.5 : busy ? 0.72 : 0.95) : r < (bare ? 0.08 : busy ? 0.16 : 0.5)) put('tree', s.at(a + (roll() - 0.5) * 1.4, KERB_ROW + 0.15), roll() * 6.28, (s.avenue ? 1 : 0.8) * (0.75 + 0.4 * roll()), species(p, roll(), true));
       else if (on === 1 && r > 0.86) put('bench', s.at(a, KERB_ROW + 0.1), yaw + Math.PI, 1);
       else if (on === 3 && r > 0.8) put('bin', s.at(a, KERB_ROW), yaw, 1, Math.floor(roll() * 3));
       else if (on === 1 && r > 0.72 && busy && s.walk > 4) put('cart', s.at(a, KERB_ROW + 0.35), yaw + Math.PI, 1, Math.floor(roll() * 4));
@@ -100,7 +104,7 @@ export function solidsOf(p: Plan, b: Block): Solid[] {
   if (hit) return hit;
   const out: Solid[] = [];
   for (const o of b.buildings) {
-    for (const q of o.parts) if (!q.filler && q.shape === 'box' && q.y0 < 2.2) out.push({ x0: q.x0, z0: q.z0, x1: q.x1, z1: q.z1, y0: q.y0, y1: q.y1 });
+    for (const q of o.parts) if (!q.filler && (q.shape === 'box' || q.shape === 'drum') && q.y0 < 2.2) out.push({ x0: q.x0, z0: q.z0, x1: q.x1, z1: q.z1, y0: q.y0, y1: q.y1 });
     for (const f of fencesOf(o)) out.push({ ...f, y0: 0, y1: FENCE.high });
     for (const u of o.units) out.push(...shopWalls(u));
     if (o.kind === 'home') { const h = HOME_PLOT, t = 0.15, y1 = 2.3; out.push({ x0: h.x0, z0: h.z0, x1: h.x1, z1: h.z0 + t, y0: 0, y1 }, { x0: h.x0, z0: h.z0, x1: h.x0 + t, z1: h.z1, y0: 0, y1 }, { x0: h.x1 - t, z0: h.z0, x1: h.x1, z1: h.z1, y0: 0, y1 }, { x0: h.x0, z0: h.z1 - t, x1: GATE.x - GATE.half, z1: h.z1, y0: 0, y1 }, { x0: GATE.x + GATE.half, z0: h.z1 - t, x1: h.x1, z1: h.z1, y0: 0, y1 }); }

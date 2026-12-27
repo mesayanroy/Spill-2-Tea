@@ -3,6 +3,7 @@ import { bed, footstep, type Ground } from '../sound/make';
 import { audio, house, listen, play, sounding } from '../sound/out';
 import { get } from '../store';
 import { live } from '../world';
+import { wheel } from './own';
 import { hourNow } from '../house/skies';
 import type { World } from './world';
 
@@ -30,7 +31,7 @@ export const chime = (): void => { play(make('chime', 1.4, (t) => [0, 0.3].reduc
 type Loop = { gain: GainNode; tone: BiquadFilterNode; source: AudioBufferSourceNode };
 /** What the city sounds like: birds by day, traffic by how much of it there is, steps, rain, engines. All of it is made here, nothing is recorded. */
 export class CitySound {
-  private loops = new Map<string, Loop>(); private timer: number; private next = { bird: 0, horn: 0, bark: 0 }; private walked = 0; private was = { x: 0, z: 0 }; private theirs = { x: 0, z: 0, walked: 0 }; private n = 0; private wasGoing = false;
+  private loops = new Map<string, Loop>(); private timer: number; private next = { bird: 0, horn: 0, bark: 0, bump: 0 }; private walked = 0; private was = { x: 0, z: 0 }; private theirs = { x: 0, z: 0, walked: 0 }; private n = 0; private wasGoing = false;
   constructor(private w: World) { this.timer = window.setInterval(() => { this.tick(); }, 90); }
   private loop(name: string, buffer: AudioBuffer | null, gain: number, tone = 20_000, rate = 1): void {
     const c = audio(), out = house(); if (!c || !out) return; let l = this.loops.get(name); if (!l) { if (gain < 0.002 || !buffer) return; const source = new AudioBufferSourceNode(c, { buffer, loop: true }); l = { source, gain: new GainNode(c, { gain: 0 }), tone: new BiquadFilterNode(c, { type: 'lowpass', frequency: tone }) }; source.connect(l.tone).connect(l.gain).connect(out); source.start(0, Math.random() * buffer.duration); this.loops.set(name, l); }
@@ -43,7 +44,8 @@ export class CitySound {
     this.loop('traffic', hum('hum', 260, 0), (0.05 + Math.min(0.16, near.cars * 0.022)) * shut * Math.max(0.12, 1 - high / 160), 400 + 900 * shut);
     this.loop('people', bed('crowd'), Math.min(0.09, near.people * 0.007) * (w.unit ? 1.3 : shut) * (view === 'sky' ? 0.2 : 1), 1500);
     this.loop('rain', bed('rain'), w.rain * (r ? 0.22 : w.unit ? 0.08 : 0.2), w.unit || r ? 900 : 9000);
-    this.loop('engine', hum('motor', 150, 1), r && r.kind !== 'jet' ? (r.going ? 0.17 : 0.08) : 0, 700, r?.going ? 1.25 : 0.8);
+    const own = !!r?.own; this.loop('engine', hum('motor', 150, 1), r && r.kind !== 'jet' && r.kind !== 'bicycle' ? (own ? (r.open ? 0.13 : 0.08) + 0.16 * r.power : r.going ? 0.17 : 0.08) : 0, own ? 550 + 1300 * r!.power : 700, own ? 0.75 + 1.5 * (r!.power * 3.4 % 1) * 0.35 + r!.power * 0.7 : r?.going ? 1.25 : 0.8);
+    if (own && wheel.bump > 0.12 && now > this.next.bump) { this.next.bump = now + 500; play(make('bump', 0.3, (t) => (Math.sin(TAU * 70 * t) + 0.5 * Math.sin(TAU * 173 * t)) * rise(t, 0.004) * fall(t, 0.05) * 0.7), { gain: 0.2 + 0.4 * wheel.bump }); }
     this.loop('jet', hum('jet', 700, 0), r?.kind === 'jet' ? 0.06 + 0.24 * r.power : 0, 500 + 1500 * (r?.power ?? 0), 0.7 + 0.5 * (r?.power ?? 0));
     if (r?.kind === 'jet' && r.going !== this.wasGoing) { chime(); this.wasGoing = r.going; } else if (!r) this.wasGoing = false;
     const at = (d: number, y: number) => { const a = Math.random() * TAU; return { x: me.x + Math.sin(a) * d, y: me.y + y, z: me.z + Math.cos(a) * d }; };

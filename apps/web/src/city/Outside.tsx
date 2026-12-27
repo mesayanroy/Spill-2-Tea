@@ -33,7 +33,7 @@ export default function Outside() {
       if ((phone || s.view === 'sky') && (code === 'KeyX' || code === 'Escape')) { set({ view: 'eyes' }); return !s.moment || code === 'Escape'; } // X also ends what two people do, at once, from every view
       if (code === 'KeyP') { if (phone) set({ view: 'eyes' }); unlock(); set({ panel: 'phone' }); return true; }
       if (code === 'KeyG') { set({ view: nextView(s.view, !!live.ride.me) }); return true; }
-      return s.view === 'sky' && code === 'Space';
+      return s.view === 'sky' && code === 'Space' && !live.ride.me.startsWith('own:');
     };
     const wheel = (e: WheelEvent) => { const v = get().view; if (v === 'behind') w.trail.far = Math.min(9, Math.max(1.4, w.trail.far * Math.exp(e.deltaY * 0.001))); else if (v === 'sky') w.sky.high = Math.min(1200, Math.max(3, w.sky.high * Math.exp(e.deltaY * 0.0012))); else if (v === 'camera' || v === 'selfie') w.phone.zoom = Math.min(v === 'camera' ? 6 : 1.8, Math.max(v === 'camera' ? 0.7 : 0.8, w.phone.zoom * Math.exp(-e.deltaY * 0.001))); };
     const press = (e: MouseEvent) => { const v = get().view; if ((v === 'camera' || v === 'selfie') && !e.button && document.pointerLockElement === canvas) shoot(w); };

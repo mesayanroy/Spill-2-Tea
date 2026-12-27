@@ -1,4 +1,4 @@
-import { cityPlan, type Plan, type Unit } from './plan';
+import { cityPlan, isGhat, type Plan, type Unit } from './plan';
 import type { CityId } from './cities';
 import { isCity } from './cities';
 import { FRONT_DOOR, ROOF, airportOf, coachStation, flatById, onRoof, roofStairs, type Flat } from './places';
@@ -10,7 +10,7 @@ import type { ItemKind } from '../content/items';
 
 type P = { x: number; z: number };
 /** How near one has to be, in metres, to do something with it. The server holds everybody to it, with a step of patience. */
-export const NEAR = { home: 4.5, shop: 3.5, desk: 9, cab: 13, bus: 11, lift: 5, seat: 3.2, treat: 16 } as const;
+export const NEAR = { home: 4.5, shop: 5, desk: 9, cab: 13, bus: 11, lift: 5, seat: 3.2, treat: 16 } as const;
 const gap = (r: Rect, p: P) => Math.hypot(Math.max(r.x0 - p.x, 0, p.x - r.x1), Math.max(r.z0 - p.z, 0, p.z - r.z1));
 export const nearUnit = (u: Unit, p: P): boolean => gap(u.room, p) < NEAR.shop;
 /** The shops and other places around somebody, the closest first. */
@@ -50,13 +50,23 @@ export function onFlat(f: Flat, q: P, yaw = 0): P & { yaw: number } {
 
 /** The rope bridge: its towers stand `inset` metres inside the banks, and stairs go down beside them to a landing on the bank, along growing z. */
 export const ROPE = { inset: 11, wide: 1.9, high: 11, arch: 1.4, /** The stairs, from the towers outwards. */ from: 1.5, to: 4.3, run: 24, steps: 60, landing: 5 } as const;
+/** Har Ki Pauri: an island in the stream with the clock tower and two temples, and two footbridges to it from the steps. Measured from the bank, the water to the west. */
+export const PAURI = { island: { x0: -46, x1: -21, half: 29 }, bridge: { at: [-15, 15], half: 1.7, from: 0.6, to: -21.4, arch: 1.1 }, clock: { x: -29, z: 0, r: 2.6 }, temples: [{ x: -36, z: -18, half: 4.2 }, { x: -36, z: 18, half: 4.2 }] } as const;
+/** Height of its bridges and its island, or null beside them. */
+export function pauri(x: number, z: number): number | null {
+  const { island: i, bridge: b } = PAURI;
+  if (x < b.from && x > b.to && b.at.some((q) => Math.abs(z - q) < b.half)) return b.arch * Math.sin((Math.PI * (b.from - x)) / (b.from - b.to));
+  return x > i.x0 && x < i.x1 && Math.abs(z) < i.half ? 0 : null;
+}
 /** Height of the ground, a floor or a roof under somebody who was `y` high a moment ago. */
 export function floorUnder(plan: Plan, p: P, y: number, flats: readonly Flat[]): number {
-  if (plan.city.id === 'kolkata') { const s = roofStairs(p.x, p.z); if (s !== null && Math.abs(s - y) < 0.9) return s; if (y > ROOF.y - 0.9 && onRoof(p.x, p.z, 0.35)) return ROOF.y; }
+  { const s = roofStairs(p.x, p.z); if (s !== null && Math.abs(s - y) < 0.9) return s; if (y > ROOF.y - 0.9 && onRoof(p.x, p.z, 0.35)) return ROOF.y; }
   if (y > 4) for (const f of flats) if (Math.abs(f.y - y) < 1.2 && gap(f.roof, p) < 0.5) return f.y;
   for (const m of plan.marks) {
     const x = p.x - m.x, z = p.z - m.z;
-    if (m.kind === 'ghats') { if (x < -1.2 && x > -12.6 && Math.abs(z) < m.r) return -0.02 - Math.floor((-x - 1.2) / 1.25) * 0.24; }
+    if (m.kind === 'holy_ghat') { const h = pauri(x, z); if (h !== null && Math.abs(h - y) < 1.2) return h; }
+    if (isGhat(m.kind)) { if (x < -1.2 && x > -12.6 && Math.abs(z) < m.r) return -0.02 - Math.floor((-x - 1.2) / 1.25) * 0.24; }
+    else if (m.kind === 'forest_institute') { if (Math.abs(x) < 57 && Math.abs(z) < 17) return 0.45; }
     else if (m.kind === 'four_towers') { if (Math.abs(x) < 13 && Math.abs(z) < 13) return 0.6; }
     else if (m.kind === 'rope_bridge' && z > -2.2 && z < ROPE.wide + ROPE.run) { const t = m.r - ROPE.inset, a = Math.abs(x), h = z < ROPE.wide ? (a < t ? ROPE.high + ROPE.arch * (1 - (a / t) ** 2) : a < t + ROPE.to ? ROPE.high : -99) : a > t + ROPE.from && a < t + ROPE.to ? (ROPE.high * Math.ceil((1 - (z - ROPE.wide) / ROPE.run) * ROPE.steps)) / ROPE.steps : -99; if (Math.abs(h - y) < 1.2) return h; }
   }

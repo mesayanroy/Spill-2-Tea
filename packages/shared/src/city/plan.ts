@@ -30,7 +30,12 @@ export type Block = Rect & { i: number; j: number; use: Use; area: Area | null; 
 export type Area = Rect & { kind: AreaKind; name: string; i0: number; i1: number; j0: number; j1: number };
 export type Segment = 'open' | 'bridge' | null;
 /** A monument: the middle of it, and how much room it takes. */
-export type Mark = { kind: LandmarkKind; name: string; x: number; z: number; r: number };
+export type Mark = { kind: LandmarkKind; name: string; line: string; x: number; z: number; r: number; /** Where one stands to see it. */ view: { x: number; z: number } };
+/** Steps down to the river, with or without temples around them. */
+export const isGhat = (k: LandmarkKind): boolean => k === 'ghats' || k === 'holy_ghat';
+/** How far the great buildings reach from their middle. The rest get 46 metres. */
+const VIEW_FROM: Record<LandmarkKind, number> = { marble_hall: 40, river_bridge: 0, clock_tower: 16, ghats: 0, rope_bridge: 0, state_house: 32, four_towers: 20, glass_house: 27, holy_ghat: 0, hill_temple: 36, tiered_temple: 24, forest_institute: 40, palace: 32, lake_statue: 0, fort: 52 };
+const REACH: Partial<Record<LandmarkKind, number>> = { forest_institute: 72, palace: 50, fort: 62, lake_statue: 14, tiered_temple: 40, hill_temple: 42 };
 
 const hex = (c: string) => parseInt(c.slice(1), 16);
 const STREET = { half: 4.2, walk: 2.8, avenue: false }, AVENUE = { half: 9.5, walk: 4.6, avenue: true };
@@ -63,8 +68,6 @@ export function lineBefore(list: readonly Line[], v: number): number {
 }
 
 /** The next kind of shop in the order that is not too wide for what is left of the street front. */
-/** Places chosen by hand: a café on the first corner from our gate. As wide as what the deck would have dealt there. */
-const CORNERS: Partial<Record<string, PlaceKind>> = { 'kolkata:25:37:0:0': 'cafe' };
 function fits(from: number, room: number): PlaceKind { for (let k = 0; k < DECK.length; k++) { const d = DECK[(from + k) % DECK.length]!; if (placeKind(d).width <= room + 0.2) return d; } return 'flowers'; }
 
 /** Turns measures along a street front (`u` from one end, `v` into the plot) into a rectangle on the map. */
@@ -103,12 +106,17 @@ export class Plan {
     }
     // Monuments that do not stand in a park or on the river get a square of their own.
     const river = this.areas.find((a) => a.kind === 'river');
-    this.marks = c.landmarks.map((l): Mark => {
+    this.marks = c.landmarks.map((l): Omit<Mark, 'view'> => {
       if (river && (l.kind === 'river_bridge' || l.kind === 'rope_bridge')) { const at = [...this.bridges].map((k) => this.zs[k]!.at).sort((a, b) => Math.abs(a - l.z) - Math.abs(b - l.z))[0] ?? l.z, j = nearest(this.zs, l.z); return { ...l, x: (river.x0 + river.x1) / 2, z: l.kind === 'river_bridge' ? at : (this.zs[j]!.at + this.zs[j + 1]!.at) / 2, r: (river.x1 - river.x0) / 2 }; }
-      if (river && l.kind === 'ghats') { const j = lineBefore(this.zs, l.z); return { ...l, x: river.x1, z: (this.zs[j]!.at + this.zs[j + 1]!.at) / 2, r: (this.zs[j + 1]!.at - this.zs[j]!.at) / 2 - 12 }; }
+      if (river && isGhat(l.kind)) { const j = lineBefore(this.zs, l.z); return { ...l, x: river.x1, z: (this.zs[j]!.at + this.zs[j + 1]!.at) / 2, r: (this.zs[j + 1]!.at - this.zs[j]!.at) / 2 - 12 }; }
+      if (l.kind === 'lake_statue') return { ...l, r: REACH[l.kind]! };
       const [i, j] = this.at(l.x, l.z); let best = [i, j] as [number, number];
       if (!this.areaAt(i, j)) { if (i === this.centre.i && j === this.centre.j) best = [i + 1, j]; this.squares.add(this.key(best[0], best[1])); }
-      const [bi, bj] = best; return { ...l, x: (this.xs[bi]!.at + this.xs[bi + 1]!.at) / 2, z: (this.zs[bj]!.at + this.zs[bj + 1]!.at) / 2, r: 46 };
+      const [bi, bj] = best; return { ...l, x: (this.xs[bi]!.at + this.xs[bi + 1]!.at) / 2, z: (this.zs[bj]!.at + this.zs[bj + 1]!.at) / 2, r: REACH[l.kind] ?? 46 };
+    }).map((m): Mark => {
+      const shore = this.areas.find((a) => a.kind === 'lake');
+      const view = m.kind === 'river_bridge' || m.kind === 'rope_bridge' ? { x: river!.x1 + 6, z: m.z + 26 } : isGhat(m.kind) ? { x: m.x + 2.2, z: m.z } : m.kind === 'lake_statue' ? { x: (shore?.x1 ?? m.x + 80) + 3, z: m.z } : { x: m.x, z: m.z + VIEW_FROM[m.kind] };
+      return { ...m, view };
     });
     for (const m of CAMPUSES) {
       let best = -1, far = Infinity;
@@ -122,6 +130,8 @@ export class Plan {
   private key = (i: number, j: number): number => i * 1000 + j;
   /** The place that has a block to itself: the hospital, the mall, the coach station. */
   campusFor(kind: PlaceKind): Unit | null { for (const [k, v] of this.campus) if (v === kind) return this.block(Math.floor(k / 1000), k % 1000).buildings[0]?.units[0] ?? null; return null; }
+  /** The block with our house. It is there in every city. */
+  isHome(b: { i: number; j: number }): boolean { return b.i === this.centre.i && b.j === this.centre.j; }
   areaAt(i: number, j: number): Area | null { return this.areas.find((a) => i >= a.i0 && i < a.i1 && j >= a.j0 && j < a.j1) ?? null; }
   /** Whether there is a street along line `k` between the crossings `s` and `s + 1`. `axis` 0 are the streets at a fixed x. */
   segment(axis: 0 | 1, k: number, s: number): Segment {
@@ -169,7 +179,7 @@ export class Plan {
   private fill(b: Block) {
     const { city } = this, roll = rolls(city.seed, b.i, b.j, 1), kind = this.campus.get(this.key(b.i, b.j));
     if (kind) { this.build(b, b, this.front(b), 'campus', roll, kind); return; }
-    const inner: Rect = { x0: b.x0, z0: b.z0, x1: b.x1, z1: b.z1 }, home = city.id === 'kolkata' && b.i === this.centre.i && b.j === this.centre.j;
+    const inner: Rect = { x0: b.x0, z0: b.z0, x1: b.x1, z1: b.z1 }, home = this.isHome(b);
     const busy = b.use === 'market' || b.use === 'offices' || b.use === 'towers';
     for (const f of [1, 3] as const) { // a strip of its own along an avenue on the east or west
       if (!b.sides[f].avenue && !(busy && roll() < 0.5)) continue;
@@ -183,7 +193,7 @@ export class Plan {
     this.along(b, { ...inner, z1: middle }, 2, roll);
     if (home) {
       const s = { ...inner, z0: middle };
-      this.along(b, { ...s, x1: HOME_PLOT.x0 }, 0, roll); this.along(b, { ...s, x0: HOME_PLOT.x1 }, 0, roll);
+      this.along(b, { ...s, x1: HOME_PLOT.x0 }, 0, roll); // to the east stands our garage
       b.buildings.push({ id: `${city.id}:${b.i}:${b.j}:home`, kind: 'home', lot: { ...HOME_PLOT }, front: 0, floors: 1, top: 3.4, floor: 3.4, parts: [], units: [], walled: false, paint: 0xe9dcc3, trim: 0x5a4636, seed: 1, old: false });
     } else this.along(b, { ...inner, z0: middle }, 0, roll);
   }
@@ -215,7 +225,7 @@ export class Plan {
       const wide = u1 - u0, depthIn = Math.min(SHOP_D, back - v0 - 1);
       let u = u0;
       for (let k = 0; u1 - u > 4.4; k++) {
-        const key = Math.abs(b.i * 5 + b.j * 11 + front * 7 + n * 3 + k), left = u1 - u, kindHere = kinds?.[k] ?? CORNERS[`${o.id}:${k}`] ?? fits(key, left), want = placeKind(kindHere).width, size = left < want + 4.4 ? left : want;
+        const key = Math.abs(b.i * 5 + b.j * 11 + front * 7 + n * 3 + k), left = u1 - u, kindHere = kinds?.[k] ?? (b.i === this.centre.i + 1 && b.j === this.centre.j + 1 && !n && !k ? 'cafe' : null) ?? /* a café on the first corner from our gate */ fits(key, left), want = placeKind(kindHere).width, size = left < want + 4.4 ? left : want;
         const room = onLot(lot, front, u + 0.15, v0 + 0.3, u + size - 0.15, v0 + depthIn), mid = onLot(lot, front, u + size / 2, v0, u + size / 2, v0), names = placeKind(kindHere).names;
         const alone = kindHere === 'post' || kindHere === 'police' || kindHere === 'fire', first = pick(NAMES, dice(seed, k, 5)), last = pick(names, dice(seed, k, 6));
         o.units.push({ id: `${o.id}:${k}`, kind: kindHere, name: alone ? last : `${first} ${last}`, front, room, door: { x: mid.x0, z: mid.z0 }, height: SHOP_H - 0.35, trim: hex(placeKind(kindHere).colour) });
@@ -308,6 +318,21 @@ export class Plan {
       }
       case 'station': {
         o.floors = 2; o.floor = 4; hall(9, 6, 20); put(mid - 24, 7, mid - 9, 19, 0, SHOP_H, 'concrete'); put(mid + 9, 7, mid + 24, 19, 0, SHOP_H, 'concrete'); put(mid - 24, 6, mid + 24, 20, SHOP_H, SHOP_H + 4, 'strip'); o.top = SHOP_H + 4; break;
+      }
+      case 'bank': { // a front of columns under a gable, and the vaults behind it
+        o.floors = 2; o.floor = 4.2; const L = { paint: 0xe6ddc9, trim: 0x2a4a7a }, v = Math.min(15, d * 0.2), t = v + 17, s = small(25), h = SHOP_H + 4.6; hall(6.4, v, t);
+        put(mid - s, v + 1, mid - 6.4, t, 0, h, 'stone', L); put(mid + 6.4, v + 1, mid + s, t, 0, h, 'stone', L); put(mid - 6.4, v, mid + 6.4, t, SHOP_H, h, 'stone', L);
+        for (const e of [-8.6, -5.2, -2.6, 2.6, 5.2, 8.6]) put(mid + e - 0.55, v - 4.4, mid + e + 0.55, v - 3.3, 0, h, 'plain', { ...L, shape: 'drum' });
+        put(mid - 10, v - 5, mid + 10, v + 1, h, h + 1.3, 'plain', L); o.parts.push({ ...onLot(o.lot, o.front, mid - 10.4, v - 5.4, mid + 10.4, v + 3), y0: h + 1.3, y1: h + 4.4, shape: 'hip', style: 'plain', paint: 0xcfc4ac, trim: 0x2a4a7a, seed: o.seed, floor: 4, front: o.front });
+        put(mid - 5, v + 5, mid + 5, v + 15, h, h + 2, 'plain', { ...L, shape: 'drum' }); put(mid - 4.6, v + 5.4, mid + 4.6, v + 14.6, h + 2, h + 6.4, 'plain', { paint: 0x4f7a6a, trim: 0x2a4a7a, shape: 'dome' });
+        o.top = h + 6; o.paint = 0xe6ddc9; o.trim = 0x2a4a7a; break;
+      }
+      case 'cars': case 'bikes': { // a hall of glass on the street, and the workshop beside it
+        o.floors = 2; o.floor = 4; const half = own === 'cars' ? 13 : 10, v = Math.min(13, d * 0.2), t = v + 14, L = own === 'cars' ? { paint: 0xe9ecec, trim: 0x22394a } : { paint: 0xf0e6da, trim: 0x7a2f22 }; hall(half, v, t);
+        put(mid - half, v, mid + half, t, SHOP_H, SHOP_H + 4.4, 'glass', L); put(mid - half - 1.6, v - 3.2, mid + half + 1.6, t + 0.6, SHOP_H + 4.4, SHOP_H + 5, 'plain', L);
+        for (const e of [-1, 1]) put(mid + e * (half + 0.7) - 0.3, v - 2.6, mid + e * (half + 0.7) + 0.3, v - 2, 0, SHOP_H + 4.4, 'plain', L);
+        const s = small(half + 18); if (s > half + 7) { put(mid + half + 1.2, v + 1, mid + s, t, 0, 5.6, 'shed', L); put(mid - s, v + 1, mid - half - 1.2, t, 0, 5.6, 'shed', L); }
+        o.top = SHOP_H + 5; o.paint = L.paint; o.trim = L.trim; break;
       }
       default: { // the temple: a hall, and behind it the tall tower
         o.floors = 1; const v = Math.min(18, d * 0.26); o.paint = 0xe6d3b0; o.trim = 0xb5742f;

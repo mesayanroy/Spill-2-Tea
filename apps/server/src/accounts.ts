@@ -5,6 +5,8 @@ import { Life } from './life';
 
 const hash = (t: string) => createHash('sha256').update(t).digest('hex');
 export const CODE_LIFE_MS = 48 * 3600_000;
+/** A room in which neither of the two has been for this long counts as left by both. */
+export const EMPTY_MS = 7 * 24 * 3600_000;
 export type Person = { name: string; avatar: string; timeZone: string };
 export type Member = { memberId: string; homeId: string; name: string; avatar: string };
 export type Where =
@@ -80,7 +82,7 @@ export class Accounts {
       if ((await sql('select 1 from home_members where member_id = $1', [id])).length) return false;
       await this.profile(sql, id, p);
       await sql('delete from join_requests where member_id = $1', [id]);
-      const [h] = await sql<{ id: string }>('insert into homes (time_zone) values ($1) returning id', [isTimeZone(p.timeZone) ? p.timeZone : 'UTC']);
+      const [h] = await sql<{ id: string }>('insert into homes (time_zone, expires, seen_at) values ($1, true, $2) returning id', [isTimeZone(p.timeZone) ? p.timeZone : 'UTC', new Date(this.now())]);
       await sql('insert into bond_state (home_id, settled_at) values ($1, $2)', [h!.id, new Date(this.now())]);
       await this.moveIn(sql, h!.id, id, 0);
       await this.invite(sql, h!.id);
@@ -115,6 +117,28 @@ export class Accounts {
   }
   async freshCode(home: string): Promise<string | null> {
     return this.db.tx(async (sql) => ((await sql<{ n: number }>('select count(*)::int as n from home_members where home_id = $1', [home]))[0]!.n === 1 ? this.invite(sql, home) : null));
+  }
+
+  // ---- Leaving the room for good ----------------------------------------------------------------------------------
+
+  /** Leaves the room. Whoever has left can come back while the other is still in it. When both have left, the home ends with everything in it. True when it ended. */
+  moveOut(home: string, id: string): Promise<boolean> {
+    return this.db.tx(async (sql) => {
+      await sql('select id from homes where id = $1 for update', [home]);
+      await sql('update home_members set left_at = $3 where home_id = $1 and member_id = $2', [home, id, new Date(this.now())]);
+      if ((await sql('select 1 from home_members where home_id = $1 and left_at is null', [home])).length) return false;
+      await this.erase(sql, home); return true;
+    });
+  }
+  /** Everything of a home goes with it. Only here may lines of the ledger be removed. */
+  private async erase(sql: Sql, home: string) { await sql(`select set_config('app.erase', 'on', true)`); await sql('delete from homes where id = $1', [home]); await sql(`select set_config('app.erase', 'off', true)`); }
+  /** True when they had left the room. */
+  async isBack(id: string): Promise<boolean> { const back = await this.db.sql('update home_members set left_at = null where member_id = $1 and left_at is not null returning member_id', [id]); await this.db.sql('update homes set seen_at = $2 where id = (select home_id from home_members where member_id = $1)', [id, new Date(this.now())]); return back.length > 0; }
+  async stillHere(home: string) { await this.db.sql('update homes set seen_at = $2 where id = $1', [home, new Date(this.now())]); }
+  /** Rooms in which nobody has been for a long time. Homes from before this rule are kept. */
+  async sweep(open: (home: string) => boolean): Promise<number> {
+    let n = 0; for (const h of await this.db.sql<{ id: string }>('select id from homes where expires and seen_at < $1', [new Date(this.now() - EMPTY_MS)])) if (!open(h.id)) { await this.db.tx((sql) => this.erase(sql, h.id)); n++; }
+    return n;
   }
 
   /** People travel. Their clock on the wall follows the device they come home with. */
