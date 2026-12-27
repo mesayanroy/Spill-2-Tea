@@ -25,6 +25,7 @@ export async function open(browser: Browser, look: 'full' | 'lite' = 'lite', tim
 let people = 0;
 /** Signs in as somebody new, or as `email` again. */
 export async function signIn(page: Page, email = `p${process.pid}_${Date.now()}_${people++}@example.test`): Promise<string> {
+  if (process.env.LIVE) return ''; // the published game has no accounts
   await page.getByLabel('Your email').fill(email);
   await page.getByRole('button', { name: 'Sign in' }).click();
   return email;
