@@ -1,6 +1,6 @@
 # Spill 2 Tea
 
-One house for two people who live apart, in a 3D city they can walk out into.
+One house for two people who live apart, in a 3D city they can walk out into..
 
 **Live:** [https://spill-2-tea.vercel.app](https://spill-2-tea.vercel.app)
 
